@@ -44,6 +44,17 @@
 #     system's hardware drivers when there are any; with none, decoding is
 #     done in software.
 #   - libX11-xcb, which PulseAudio's client library links.
+#   - libbz2.so.1.0, which FFmpeg (libavformat) links. The engine's own
+#     libraries link it on Debian and Ubuntu, but Fedora, RHEL and openSUSE
+#     name the same library libbz2.so.1: without a copy, FFmpeg can't open
+#     files there, and only the formats VLC opens itself play.
+#
+# libjpeg.so.8 has the same trouble on Fedora and RHEL (it's libjpeg.so.62
+# there) but must NOT be added. openSUSE's libjpeg.so.8 is a newer version,
+# with functions that its libtiff needs and this system's lacks, and a
+# standalone built without patchelf (on a Mac or Windows) would give GTK the
+# bundled one. Only VLC's own JPEG decoder and VNC client go without:
+# FFmpeg decodes JPEG too.
 #
 # Every bundled library gets RUNPATH $ORIGIN and every plugin
 # $ORIGIN/../../../lib, so they find each other once copied into the
@@ -78,7 +89,7 @@ echo "Staging VLC for standalones from $VLC_LIBDIR"
 # Libraries the user's system provides (see above), as sonames.
 HOST_SKIP='^(linux-vdso|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libutil\.so|libanl\.so|libmvec\.so|libstdc\+\+\.so|libgcc_s\.so|libatomic\.so|libGL\.so|libGLX|libGLU|libGLES|libEGL|libOpenGL|libGLdispatch|libglapi|libgbm|libdrm|libwayland-|libasound\.so|libX|libxcb\.so|libxkbcommon)'
 # ...except these (see above), even if the engine's closure has them.
-ALWAYS_BUNDLE='^(libva\.so|libva-drm\.so|libva-x11\.so|libva-wayland\.so|libvdpau\.so|libX11-xcb\.so)'
+ALWAYS_BUNDLE='^(libva\.so|libva-drm\.so|libva-x11\.so|libva-wayland\.so|libvdpau\.so|libX11-xcb\.so|libbz2\.so\.1\.0)'
 
 # needed_of FILE: the sonames FILE links (DT_NEEDED)
 needed_of() { { readelf -d "$1" 2>/dev/null || true; } | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; }
