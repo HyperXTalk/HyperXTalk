@@ -1622,7 +1622,9 @@ void MCScreenDC::processdesktopchanged(bool p_notify, bool p_update_fonts)
 		// HXT: workarea is in logical coordinates; SetWindowPos needs physical
 		// screen pixels, so convert via logicaltoscreenrect (same as initialisebackdrop).
 		{
-			MCRectangle t_primary_screen = logicaltoscreenrect(t_displays[0] . workarea);
+			MCRectangle t_primary_logical = t_displays[getbackdropdisplay(t_display_count, 0)] . workarea;
+			MCRectangle t_primary_screen = logicaltoscreenrect(t_primary_logical);
+			m_backdrop_rect = MCRectangleMake(0, 0, t_primary_logical.width, t_primary_logical.height);
 			SetWindowPos(backdrop_window, NULL, t_primary_screen . x, t_primary_screen . y, t_primary_screen . width, t_primary_screen . height, 0);
 		}
 
@@ -1637,8 +1639,8 @@ void MCScreenDC::processdesktopchanged(bool p_notify, bool p_update_fonts)
 			}
 		}
 		m_extra_backdrop_count = 0;
-		// The backdropScope can restrict the backdrop to the main display.
-		if (!MCbackdropalldisplays)
+		// The backdropScope can restrict the backdrop to a single display.
+		if (MCbackdropscope != kMCBackdropScopeAll)
 			t_display_count = 1;
 		for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
 		{
@@ -1960,18 +1962,23 @@ bool MCScreenDC::initialisebackdrop(void)
 
 	MCRectangle t_rect;
 
+	// The first window covers the main display, unless the backdropScope is the
+	// number of another one.
+	uint32_t t_first;
+	t_first = getbackdropdisplay(t_display_count, 0);
+
 	// MW-2012-10-08: [[ Bug 10286 ]] If the taskbar is hidden then show it and then
 	//   present the backdrop as fullscreen.
 	if (taskbarhidden)
 	{
 		settaskbarstate(true);
 		taskbarhidden = false;
-		t_rect = t_displays[0].viewport;
+		t_rect = t_displays[t_first].viewport;
 	}
 	else
 	{
-		t_rect = t_displays[0].workarea;
-		if (t_rect.height == t_displays[0].viewport . height)
+		t_rect = t_displays[t_first].workarea;
+		if (t_rect.height == t_displays[t_first].viewport . height)
 			t_rect.height -= 2;
 	}
 
@@ -1979,8 +1986,9 @@ bool MCScreenDC::initialisebackdrop(void)
 	m_backdrop_rect = MCRectangleMake(0, 0, t_rect.width, t_rect.height);
 	m_backdrop_scale = t_displays[0].pixel_scale;
 
-	// IM-2014-04-17: [[ Bug 12223 ]] Convert window rect to screen coords
-	t_rect = logicaltoscreenrect(m_backdrop_rect);
+	// IM-2014-04-17: [[ Bug 12223 ]] Convert window rect to screen coords,
+	// keeping the display's offset as it need not be the one at 0,0.
+	t_rect = logicaltoscreenrect(t_rect);
 
 	backdrop_window = CreateWindowExA(0, MC_BACKDROP_WIN_CLASS_NAME, "", WS_POPUP, t_rect . x, t_rect . y, t_rect . width, t_rect . height, invisiblehwnd, NULL, MChInst, NULL);
 
@@ -1997,8 +2005,8 @@ bool MCScreenDC::initialisebackdrop(void)
 	// t_displays[i].pixel_scale (the secondary monitor's own DPI), because all
 	// LiveCode logical coordinates use the primary-monitor DPI as their basis.
 	m_extra_backdrop_count = 0;
-	// The backdropScope can restrict the backdrop to the main display.
-	if (!MCbackdropalldisplays)
+	// The backdropScope can restrict the backdrop to a single display.
+	if (MCbackdropscope != kMCBackdropScopeAll)
 		t_display_count = 1;
 	for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
 	{

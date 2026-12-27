@@ -124,24 +124,29 @@ GdkWindow *hxt_palette_transient_parent(GdkWindow *p_requested)
     return p_requested;
 }
 
-// The number of monitors the backdrop covers: all of them, or just the main one
-// if the backdropScope is "main".  With one, the Marco spanning window is not
-// used, so the backdrop is sized to that monitor as it is everywhere else.
+// The number of monitors the backdrop covers: all of them, or just one if the
+// backdropScope is "main" or a screen number.  With one, the Marco spanning
+// window is not used, so the backdrop is sized to that monitor as it is
+// everywhere else.
 static int hxt_backdrop_monitor_count(GdkScreen *p_screen)
 {
-    int t_nmon = MCbackdropalldisplays ? gdk_screen_get_n_monitors(p_screen) : 1;
+    if (MCbackdropscope != kMCBackdropScopeAll)
+        return 1;
+    int t_nmon = gdk_screen_get_n_monitors(p_screen);
     return t_nmon < 1 ? 1 : t_nmon;
 }
 
 // The GDK monitor covered by backdrop window p_index (0 is the primary backdrop
 // window, 1..N the extra ones).  GDK's monitor 0 need not be the main monitor,
-// which matters only when the main one is all we cover.
+// which matters only when a single one is covered.
 static int hxt_backdrop_monitor(GdkScreen *p_screen, int p_index)
 {
-    if (MCbackdropalldisplays)
+    if (MCbackdropscope == kMCBackdropScopeAll)
         return p_index;
+    int t_nmon = gdk_screen_get_n_monitors(p_screen);
     int t_main = gdk_screen_get_primary_monitor(p_screen);
-    return t_main < 0 ? 0 : t_main;
+    return (int)MCUIDC::getbackdropdisplay(t_nmon < 1 ? 1 : t_nmon,
+                                           t_main < 0 ? 0 : t_main);
 }
 
 // Lower all backdrop windows within the ABOVE layer.
@@ -2738,7 +2743,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
             else
             {
                 // Per-monitor: the primary backdrop targets the first monitor
-                // covered, which is the main one if that is all we cover.
+                // covered, which is the only one unless the scope is "all".
                 GdkRectangle t_g0 = {0, 0, 1920, 1080};
                 gdk_screen_get_monitor_workarea(t_sc, hxt_backdrop_monitor(t_sc, 0), &t_g0);
                 bd->tx[0] = t_g0.x * t_s0; bd->ty[0] = t_g0.y * t_s0;

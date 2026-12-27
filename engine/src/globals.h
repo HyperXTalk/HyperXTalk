@@ -388,8 +388,11 @@ extern Boolean MCusermodify;
 extern Boolean MCinlineinput;
 extern MCTheme *MCcurtheme;
 extern Boolean MChidebackdrop;
-// True if the backdrop covers every display, false for the main display only.
-extern bool MCbackdropalldisplays;
+// The displays the backdrop covers: all of them, the main one, or the one with
+// this number (counting from 1, as in 'the screen of stack').
+#define kMCBackdropScopeAll 0U
+#define kMCBackdropScopeMain UINT32_MAX
+extern uint32_t MCbackdropscope;
 extern Boolean MCraisewindows;
 extern char *MCsslcertificates;
 extern char *MCdefaultnetworkinterface;

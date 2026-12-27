@@ -875,6 +875,16 @@ void MCUIDC::assignbackdrop(Window_mode p_mode, Window p_window)
 {
 }
 
+uint32_t MCUIDC::getbackdropdisplay(uint32_t p_display_count, uint32_t p_main_display)
+{
+	if (MCbackdropscope != kMCBackdropScopeAll &&
+		MCbackdropscope != kMCBackdropScopeMain &&
+		MCbackdropscope <= p_display_count)
+		return MCbackdropscope - 1;
+
+	return p_main_display;
+}
+
 void MCUIDC::hidemenu()
 { }
 void MCUIDC::showmenu()

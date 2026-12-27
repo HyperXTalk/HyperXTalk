@@ -12538,20 +12538,48 @@ on revIDEToggle pProperty
    ideMessageSend "ideToggleChanged:" & tToggleMessage
 end revIDEToggle
 
-# Applies the preference for which monitors the backdrop covers: all of them,
-# unless the user chose the main one only. An engine without the backdropScope
-# property always covers all of them, so setting it goes through "do" in a try.
+# Applies the preference for which monitors the backdrop covers: all of them, or
+# only the one the menubar is on. On Linux and Windows the menubar is a window
+# that can be dragged to any monitor. Where there is no menubar window to go by,
+# it is the main monitor. An engine without the backdropScope property always
+# covers all monitors, so setting it goes through "do" in a try.
 command revIDEApplyBackdropScope
-   local tScope
+   local tScope, tMenuBar
    put "all" into tScope
    if revIDEGetPreference("cBackDropScope") is "main" then
       put "main" into tScope
+      put revIDEPaletteToStackName("menubar") into tMenuBar
+      if the mode of stack tMenuBar is not 0 and the visible of stack tMenuBar \
+            and the screen of stack tMenuBar > 0 then
+         put the screen of stack tMenuBar into tScope
+      end if
    end if
    try
       do "set the backdropScope to" && quote & tScope & quote
    catch tError
    end try
 end revIDEApplyBackdropScope
+
+# The menubar has moved. If the backdrop only covers the monitor the menubar is
+# on, it follows once the menubar has been dropped.
+command revIDEBackdropMenubarMoved
+   if revIDEGetPreference("cBackDropScope") is not "main" then
+      exit revIDEBackdropMenubarMoved
+   end if
+   if "revIDEBackdropMenubarSettled" is not in the pendingMessages then
+      send "revIDEBackdropMenubarSettled" to me in 250 milliseconds
+   end if
+end revIDEBackdropMenubarMoved
+
+command revIDEBackdropMenubarSettled
+   if the mouse is down then
+      if "revIDEBackdropMenubarSettled" is not in the pendingMessages then
+         send "revIDEBackdropMenubarSettled" to me in 250 milliseconds
+      end if
+      exit revIDEBackdropMenubarSettled
+   end if
+   revIDEApplyBackdropScope
+end revIDEBackdropMenubarSettled
 
 on revIDEToggleToolbar pWhich
    local tCurrentPref

@@ -78,8 +78,7 @@ Pattern images can be color or black-and-white.
 > <background>. 
 
 If the system has multiple screens connected, the <backdrop> covers all of
-them. To cover only the main screen, set the <backdropScope> <property> to
-"main".
+them. To cover only one of them, set the <backdropScope> <property>.
 
 References: launch (command), open process (command),
 clickStack (function), stacks (function), property (glossary),

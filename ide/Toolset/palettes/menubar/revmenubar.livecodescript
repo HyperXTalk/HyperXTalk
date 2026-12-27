@@ -258,6 +258,7 @@ on moveStack
    if the platform is not "MacOS" and revIDEDockIsOn() then
       revIDEDockToolbarMoved
    end if
+   revIDEBackdropMenubarMoved
    
    pass moveStack
 end moveStack
