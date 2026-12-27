@@ -22,8 +22,9 @@ opt-in Secure and SameSite attributes of the server's session cookie, and
 the sessionStrictMode, with which start session takes the id a request's
 cookie names only for a session there is. Like the other session
 properties they are read and set in every engine; all three are off by
-default, so that sessions are LiveCode's until a script asks. What the
-server engine then does is checked by tools/ci/server_check.py.
+default, so that sessions are LiveCode's until a script asks. What start
+session then does in the server engine is checked, by hand for now, by
+tools/ci/server_session_check.py.
 */
 
 on TestSessionCookieDefaults

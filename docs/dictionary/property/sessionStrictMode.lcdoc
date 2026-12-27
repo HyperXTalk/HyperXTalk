@@ -46,6 +46,12 @@ An id that a script sets with the <sessionID> property before <start
 session> is the script's own, and is taken as it always was, whatever
 the <sessionStrictMode>.
 
+The <sessionStrictMode> does not replace giving the session a new id
+when a visitor signs in. Someone at the same address as the visitor
+(behind the same router, for example) can start a real session of their
+own and plant its id, and that id is taken. So a site with a sign-in
+should also set the <sessionID> to a new, random id at that point.
+
 The property is off by default because a site may rely on the old
 behaviour, for example by keeping data of its own under a visitor's
 session id, which with the <sessionStrictMode> changes when the session

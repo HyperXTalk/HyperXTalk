@@ -125,3 +125,17 @@ void MCSystemMakeFilePrivate(IO_handle p_file)
 	if (t_fd >= 0)
 		fchmod(t_fd, S_IRUSR | S_IWUSR);
 }
+
+// HXT: a deleted file stays open for whoever has it open, but its path then
+// names no file, or a new one (see MCSessionStart).
+bool MCSystemFileIsAtPath(IO_handle p_file, MCStringRef p_path)
+{
+	MCAutoStringRefAsSysString t_path_sys;
+	if (!t_path_sys.Lock(p_path))
+		return false;
+	
+	struct stat t_open, t_named;
+	return fstat(fileno((FILE*)p_file->GetFilePointer()), &t_open) == 0 &&
+			stat(*t_path_sys, &t_named) == 0 &&
+			t_open.st_dev == t_named.st_dev && t_open.st_ino == t_named.st_ino;
+}

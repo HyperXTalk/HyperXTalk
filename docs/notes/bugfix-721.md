@@ -22,6 +22,8 @@ Also fixed: two requests of the same session at the same time (two calls a
 page makes at once) no longer wait for each other until the web server ends
 one of them and its `$_SESSION` changes are lost. The second request now
 waits for the first to finish with the session and goes on from there.
+If the first request deleted the session, the second starts an empty one
+(with the sessionStrictMode, under a new id).
 
 Together with the private session files and session ids that must be plain
 file names (from the OpenXTalk-Beyond fixes series), this completes #721.
