@@ -3066,7 +3066,12 @@ command revIDEDockToolPressed pCell
 
    put the cDockTypeID of pCell into tTypeID
    put true into sDraggedOut
-   __closePopover
+   # On Linux the popover stays open until the button is let go. It is the
+   # window that took the press, and under Wayland the engine sees the mouse
+   # as up, and stops following it, once that window has gone.
+   if the platform is not "linux" then
+      __closePopover
+   end if
    __dragOut tTypeID
 end revIDEDockToolPressed
 
@@ -3124,6 +3129,13 @@ private command __dragOut pTypeID
       end if
       __unlockMessages
       unlock screen
+      # Closing the popover from its own mouseDown leaves the screen locked
+      # until that handler ends, and on Windows a window with a shape only
+      # moves when the screen is redrawn: the picture would stay where it
+      # was made.
+      repeat while the lockScreen
+         unlock screen
+      end repeat
 
       set the loc of stack kDragStack to the screenMouseLoc
       show stack kDragStack
@@ -3141,6 +3153,7 @@ private command __dragOut pTypeID
    end try
 
    revIDEResetCursor
+   __closePopover
    __lockMessages
    if there is a stack kDragStack then delete stack kDragStack
    __unlockMessages
