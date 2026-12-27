@@ -2190,6 +2190,8 @@ private function revMenubarViewMenu pContext
    put "!i:align.horizontal.left " before line -1 of tView
    put toggleMenuItem("Backdrop", the backdrop is not "none") & cr after tView
    put "!i:photo " before line -1 of tView  -- added RK 7.4.26
+   put toggleMenuItem("Backdrop On All Monitors", revIDEGetPreference("cBackDropScope") is not "main") & cr after tView
+   put "!i:display.2 " before line -1 of tView
    --   put toggleMenuItem("Show IDE Stacks In Lists", gREVShowStacks) & cr after tView
    put toggleMenuItem("Show IDE Stacks In Lists", revIDEGetPreference("cShowRevolutionStacks")) & cr after tView
    put "!i:list.bullet.rectangle " before line -1 of tView  -- added RK 7.4.26
@@ -3392,6 +3394,7 @@ on revMenubarViewMenuPick pWhich
       case "Show Invisible Objects"
       case "Rulers"
       case "Backdrop"
+      case "Backdrop On All Monitors"
       case "Grid"
       case "Guides"
          revIDEToggle pWhich

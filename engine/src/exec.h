@@ -2215,6 +2215,7 @@ extern MCExecCustomTypeInfo *kMCInterfaceTriStateTypeInfo;
 extern MCExecCustomTypeInfo *kMCInterfaceStackFileVersionTypeInfo;
 extern MCExecEnumTypeInfo *kMCInterfaceSystemAppearanceTypeInfo;
 extern MCExecEnumTypeInfo *kMCInterfacePreferredAppearanceTypeInfo;
+extern MCExecEnumTypeInfo *kMCInterfaceBackdropScopeTypeInfo;
 
 void MCInterfaceInitialize(MCExecContext& ctxt);
 void MCInterfaceFinalize(MCExecContext& ctxt);
@@ -2671,6 +2672,8 @@ void MCInterfaceGetRaiseWindows(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetRaiseWindows(MCExecContext& ctxt, bool p_value);
 void MCInterfaceGetHideBackdrop(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetHideBackdrop(MCExecContext& ctxt, bool p_value);
+void MCInterfaceGetBackdropScope(MCExecContext& ctxt, intenum_t& r_value);
+void MCInterfaceSetBackdropScope(MCExecContext& ctxt, intenum_t p_value);
 void MCInterfaceGetDontUseNavigationServices(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetDontUseNavigationServices(MCExecContext& ctxt, bool p_value);
 

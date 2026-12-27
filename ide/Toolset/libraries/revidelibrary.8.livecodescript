@@ -12509,6 +12509,15 @@ on revIDEToggle pProperty
          end if
          # No need to send toggle message as idePreferenceChanged will be sent
          exit revIDEToggle
+      case "Backdrop On All Monitors"
+         if revIDEGetPreference("cBackDropScope") is "main" then
+            revIDESetPreference "cBackDropScope", "all"
+         else
+            revIDESetPreference "cBackDropScope", "main"
+         end if
+         revIDEApplyBackdropScope
+         # No need to send toggle message as idePreferenceChanged will be sent
+         exit revIDEToggle
       case "Grid"
          if the grid is false then
             set the grid to true
@@ -12528,6 +12537,21 @@ on revIDEToggle pProperty
    # Ruler
    ideMessageSend "ideToggleChanged:" & tToggleMessage
 end revIDEToggle
+
+# Applies the preference for which monitors the backdrop covers: all of them,
+# unless the user chose the main one only. An engine without the backdropScope
+# property always covers all of them, so setting it goes through "do" in a try.
+command revIDEApplyBackdropScope
+   local tScope
+   put "all" into tScope
+   if revIDEGetPreference("cBackDropScope") is "main" then
+      put "main" into tScope
+   end if
+   try
+      do "set the backdropScope to" && quote & tScope & quote
+   catch tError
+   end try
+end revIDEApplyBackdropScope
 
 on revIDEToggleToolbar pWhich
    local tCurrentPref

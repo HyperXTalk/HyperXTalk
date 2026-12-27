@@ -459,6 +459,7 @@ Boolean MCinlineinput = True;
 uint4 MCqtidlerate = 50;
 
 Boolean MChidebackdrop = False;
+bool MCbackdropalldisplays = true;
 Boolean MCraisewindows = False;
 
 uint4 MCmajorosversion = 0;
@@ -838,6 +839,7 @@ void X_clear_globals(void)
 	MCinlineinput = True;
 	MCqtidlerate = 50;
 	MChidebackdrop = False;
+	MCbackdropalldisplays = true;
 	MCraisewindows = False;
 	MCcurtheme = nil;
 	MCsslcertificates = nil;

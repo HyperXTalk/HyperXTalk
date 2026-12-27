@@ -1637,6 +1637,9 @@ void MCScreenDC::processdesktopchanged(bool p_notify, bool p_update_fonts)
 			}
 		}
 		m_extra_backdrop_count = 0;
+		// The backdropScope can restrict the backdrop to the main display.
+		if (!MCbackdropalldisplays)
+			t_display_count = 1;
 		for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
 		{
 			MCRectangle t_extra_logical = t_displays[i].workarea;
@@ -1994,6 +1997,9 @@ bool MCScreenDC::initialisebackdrop(void)
 	// t_displays[i].pixel_scale (the secondary monitor's own DPI), because all
 	// LiveCode logical coordinates use the primary-monitor DPI as their basis.
 	m_extra_backdrop_count = 0;
+	// The backdropScope can restrict the backdrop to the main display.
+	if (!MCbackdropalldisplays)
+		t_display_count = 1;
 	for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
 	{
 		MCRectangle t_extra_logical;

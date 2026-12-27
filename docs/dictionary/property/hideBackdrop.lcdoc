@@ -35,7 +35,7 @@ visible behind the newly activated application.
 When a HyperXTalk application is minimized, the backdrop of the
 application will always be hidden.
 
-References: raiseWindows (property)
+References: raiseWindows (property), backdropScope (property)
 
 Tags: ui
 

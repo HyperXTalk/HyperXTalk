@@ -469,6 +469,27 @@ static MCExecEnumTypeInfo _kMCInterfacePreferredAppearanceTypeInfo =
 	_kMCInterfacePreferredAppearanceElementInfo,
 };
 
+//////////
+
+enum MCInterfaceBackdropScope
+{
+	kMCInterfaceBackdropScopeAll,
+	kMCInterfaceBackdropScopeMain,
+};
+
+static MCExecEnumTypeElementInfo _kMCInterfaceBackdropScopeElementInfo[] =
+{
+	{ "all", kMCInterfaceBackdropScopeAll, false },
+	{ "main", kMCInterfaceBackdropScopeMain, false },
+};
+
+static MCExecEnumTypeInfo _kMCInterfaceBackdropScopeTypeInfo =
+{
+	"Interface.BackdropScope",
+	sizeof(_kMCInterfaceBackdropScopeElementInfo) / sizeof(MCExecEnumTypeElementInfo),
+	_kMCInterfaceBackdropScopeElementInfo,
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 
 MCExecEnumTypeInfo *kMCInterfaceLookAndFeelTypeInfo = &_kMCInterfaceLookAndFeelTypeInfo;
@@ -480,6 +501,7 @@ MCExecEnumTypeInfo *kMCInterfaceSelectionModeTypeInfo = &_kMCInterfaceSelectionM
 MCExecCustomTypeInfo *kMCInterfaceStackFileVersionTypeInfo = &_kMCInterfaceStackFileVersionTypeInfo;
 MCExecEnumTypeInfo *kMCInterfaceSystemAppearanceTypeInfo = &_kMCInterfaceSystemAppearanceTypeInfo;
 MCExecEnumTypeInfo *kMCInterfacePreferredAppearanceTypeInfo = &_kMCInterfacePreferredAppearanceTypeInfo;
+MCExecEnumTypeInfo *kMCInterfaceBackdropScopeTypeInfo = &_kMCInterfaceBackdropScopeTypeInfo;
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1680,6 +1702,29 @@ void MCInterfaceGetHideBackdrop(MCExecContext& ctxt, bool& r_value)
 void MCInterfaceSetHideBackdrop(MCExecContext& ctxt, bool p_value)
 {
 	MChidebackdrop = p_value ? True : False;
+}
+
+void MCInterfaceGetBackdropScope(MCExecContext& ctxt, intenum_t& r_value)
+{
+	r_value = MCbackdropalldisplays ? kMCInterfaceBackdropScopeAll : kMCInterfaceBackdropScopeMain;
+}
+
+void MCInterfaceSetBackdropScope(MCExecContext& ctxt, intenum_t p_value)
+{
+	bool t_all_displays;
+	t_all_displays = p_value == kMCInterfaceBackdropScopeAll;
+	if (t_all_displays == MCbackdropalldisplays)
+		return;
+
+	MCbackdropalldisplays = t_all_displays;
+
+	// Enabling the backdrop builds its windows from the current scope, so if it
+	// is showing, turn it off and on again. The color or pattern is kept.
+	if (MCbackdrop . type != kMCInterfaceBackdropTypeNone)
+	{
+		MCscreen -> disablebackdrop();
+		MCscreen -> enablebackdrop();
+	}
 }
 
 void MCInterfaceGetDontUseNavigationServices(MCExecContext& ctxt, bool& r_value)

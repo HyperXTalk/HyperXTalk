@@ -77,8 +77,9 @@ Pattern images can be color or black-and-white.
 > backdrop, even if they belong to an application that is in the
 > <background>. 
 
-If the system has multiple screens connected, the <backdrop> <property>
-affects only the main screen.
+If the system has multiple screens connected, the <backdrop> covers all of
+them. To cover only the main screen, set the <backdropScope> <property> to
+"main".
 
 References: launch (command), open process (command),
 clickStack (function), stacks (function), property (glossary),
@@ -86,7 +87,8 @@ command (glossary), hexadecimal (glossary), current stack (glossary),
 Windows (glossary), color reference (glossary), Mac OS (glossary),
 Unix (glossary), integer (glossary), background (glossary),
 application (glossary), image (keyword), mouseUpInBackdrop (message),
-raiseWindows (property), height (property), pixels (property),
+raiseWindows (property), backdropScope (property),
+hideBackdrop (property), height (property), pixels (property),
 width (property)
 
 Tags: ui

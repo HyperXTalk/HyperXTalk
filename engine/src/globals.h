@@ -388,6 +388,8 @@ extern Boolean MCusermodify;
 extern Boolean MCinlineinput;
 extern MCTheme *MCcurtheme;
 extern Boolean MChidebackdrop;
+// True if the backdrop covers every display, false for the main display only.
+extern bool MCbackdropalldisplays;
 extern Boolean MCraisewindows;
 extern char *MCsslcertificates;
 extern char *MCdefaultnetworkinterface;

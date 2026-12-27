@@ -298,6 +298,7 @@ static MCPropertyInfo kMCPropertyInfoTable[] =
 	DEFINE_RW_PROPERTY(P_RAISE_PALETTES, Bool, Interface, RaisePalettes)
 	DEFINE_RW_PROPERTY(P_RAISE_WINDOWS, Bool, Interface, RaiseWindows)
 	DEFINE_RW_PROPERTY(P_HIDE_BACKDROP, Bool, Interface, HideBackdrop)
+	DEFINE_RW_ENUM_PROPERTY(P_BACKDROP_SCOPE, InterfaceBackdropScope, Interface, BackdropScope)
 	DEFINE_RW_PROPERTY(P_DONT_USE_NS, Bool, Interface, DontUseNavigationServices)
 
 	DEFINE_RW_PROPERTY(P_PROPORTIONAL_THUMBS, Bool, Interface, ProportionalThumbs)
@@ -884,6 +885,7 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 	case P_SSL_CERTIFICATES:
 	case P_QT_IDLE_RATE:
 	case P_HIDE_BACKDROP:
+	case P_BACKDROP_SCOPE:
 	
 	// MW-2008-08-12: Add support for the urlResponse property, giving
 	// access to MCurlresult.
