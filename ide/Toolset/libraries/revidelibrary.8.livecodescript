@@ -7561,8 +7561,23 @@ function revIDEStandaloneSectionNameToIconName pName
    end switch
 end revIDEStandaloneSectionNameToIconName
 
+/*
+Returns true if pPath is to be opened by the project loader: a project folder,
+the JSON file inside one, or the .hyperxtalk_project file inside a project saved
+by an older version. The extension alone decides, so that a project whose folder
+has been renamed still opens. The loader reports a file that is not a project.
+*/
+private function __isProjectPath pPath
+   return pPath ends with ".hyperxtalk_project" or pPath ends with ".json"
+end __isProjectPath
+
 on revIDEOpenStack pFilePath
    local tError, tStackName
+   
+   if __isProjectPath(pFilePath) then
+      revIDELoadFromProject pFilePath
+      return the result
+   end if
    
    if there is not a file pFilePath then return __revIDEError("Specified file does not exist")
 
@@ -8008,37 +8023,27 @@ end revIDENewSubstackOfStack
 
 on revIDEActionOpenStack
    # Popup a file choose
-   revIDEAnswerFileWithTypes "stack,all"
+   local tTypesA
+   put __answerGetTypeString("stack") into tTypesA[1]
+   if the platform is not "MacOS" then
+      -- Only macOS shows a project as a single item. Elsewhere it is an ordinary
+      -- folder, and the user opens the JSON file inside it.
+      replace "hyperxtalk_project" with "hyperxtalk_project,json" in tTypesA[1]
+   end if
+   put __answerGetTypeString("all") into tTypesA[2]
+   revIDEAnswerFile "stack", empty, empty, tTypesA
    
    # Get the path of to the file
    local tStackFilePaths
    put the result into tStackFilePaths
    
    repeat for each line tStackFilePath in tStackFilePaths
-      -- Route .hyperxtalk_project to the project loader
-      if tStackFilePath ends with ".hyperxtalk_project" then
-         local tProjectFilePath
-         if there is a file tStackFilePath then
-            -- Windows / Linux: user opened the JSON file directly
-            put tStackFilePath into tProjectFilePath
-         else
-            -- macOS: user selected the package folder; construct the inner JSON path
-            local tBundleLeaf, tProjectBaseName, tSavedDelim
-            put the itemDelimiter into tSavedDelim
-            set the itemDelimiter to "/"
-            put the last item of tStackFilePath into tBundleLeaf
-            set the itemDelimiter to tSavedDelim
-            put char 1 to (length(tBundleLeaf) - length(".hyperxtalk_project")) of tBundleLeaf into tProjectBaseName
-            put tStackFilePath & "/" & tProjectBaseName & ".json" into tProjectFilePath
-         end if
-         revIDELoadFromProject tProjectFilePath
-      else
-         # Check the stack exists
-         if there is not a file tStackFilePath then exit revIDEActionOpenStack
-         
-         # Open the stack
-         revIDEOpenStack tStackFilePath
-      end if
+      # Check the stack exists (a project on macOS is a folder, not a file)
+      if there is not a file tStackFilePath and \
+            not __isProjectPath(tStackFilePath) then exit revIDEActionOpenStack
+      
+      # Open the stack or project
+      revIDEOpenStack tStackFilePath
    end repeat
 end revIDEActionOpenStack
 
@@ -10402,8 +10407,43 @@ private function revIDEProjectNodeName pNode
    return tName
 end revIDEProjectNodeName
 
+/*
+A project is a folder "Name.hyperxtalk_project" holding "Name.json". These two
+turn either path into the other, so callers (the recent files list, drag and
+drop, the Open dialog) may hold whichever they were given.
+*/
+function revIDEProjectMainFile pFolderPath
+   local tLeaf
+   set the itemDelimiter to "/"
+   put the last item of pFolderPath into tLeaf
+   return pFolderPath & "/" & char 1 to (length(tLeaf) - length(".hyperxtalk_project")) of tLeaf & ".json"
+end revIDEProjectMainFile
+
+# Returns the project folder that pPath stands for (the folder itself, or the
+# JSON file directly inside one), or empty if pPath is not part of a project.
+function revIDEProjectFolderForPath pPath
+   if pPath ends with ".hyperxtalk_project" then
+      # On Windows and Linux a path with this ending may be a plain file
+      if there is a file pPath then return empty
+      return pPath
+   end if
+   if pPath ends with ".json" then
+      local tFolder
+      set the itemDelimiter to "/"
+      put item 1 to -2 of pPath into tFolder
+      if tFolder ends with ".hyperxtalk_project" and revIDEProjectMainFile(tFolder) is pPath then
+         return tFolder
+      end if
+   end if
+   return empty
+end revIDEProjectFolderForPath
+
 on revIDELoadFromProject pFilePath
    local tFolderPath, tSavedItemDelim
+   # Accept the project folder as well as the JSON file inside it
+   if revIDEProjectFolderForPath(pFilePath) is pFilePath then
+      put revIDEProjectMainFile(pFilePath) into pFilePath
+   end if
    put the itemDelimiter into tSavedItemDelim
    set the itemDelimiter to "/"
    put item 1 to -2 of pFilePath into tFolderPath
@@ -10627,7 +10667,7 @@ on revIDELoadFromProject pFilePath
       -- than prompt for a new .hyperxtalk file. tFolderPath is the package folder
       -- (parent of the inner JSON file), which is what revIDESaveAsProject expects.
       set the cRevProjectFilePath of stack tNewStackName to tFolderPath
-      revIDEAddRecentStack pFilePath
+      revIDEAddRecentStack tFolderPath
       unlock screen
       lock error dialogs
       go card 1 of stack tNewStackName
@@ -12517,6 +12557,7 @@ on revIDETogglePalette pPaletteName
       revIDEOpenPalette pPaletteName
    else
       close stack tStackName
+      revIDEDockPaneClosedByUser tStackName
       revIDEDockLayout
    end if
 end revIDETogglePalette
@@ -13656,8 +13697,10 @@ end revIDERecentStacks
 Adds an entry to the recent file paths
 */
 on revIDEAddRecentStack pFilePath
-   # Validate parameters
-   if there is not a file pFilePath then exit revIDEAddRecentStack
+   # Validate parameters. A project is listed by its folder, not by the JSON
+   # file inside it, which is not something the user can open as a stack.
+   put __recentStackPath(pFilePath) into pFilePath
+   if pFilePath is empty then exit revIDEAddRecentStack
    
    # Get recent paths preferences 
    local tRecentPaths
@@ -13682,6 +13725,22 @@ on revIDEAddRecentStack pFilePath
    -- and flush the queue on unlock ide messages.. resulting in just one version of the message being sent. 
    ideMessageSend "ideRecentFilesChanged"
 end revIDEAddRecentStack
+
+/*
+Returns the path under which pFilePath belongs in the recent files list, or
+empty if there is nothing there to open. A project (or the JSON file inside
+one) gives its ".hyperxtalk_project" folder.
+*/
+private function __recentStackPath pFilePath
+   local tProjectFolder
+   put revIDEProjectFolderForPath(pFilePath) into tProjectFolder
+   if tProjectFolder is not empty then
+      if there is a file revIDEProjectMainFile(tProjectFolder) then return tProjectFolder
+      return empty
+   end if
+   if there is a file pFilePath then return pFilePath
+   return empty
+end __recentStackPath
 
 /*
 Trims the recent files to the user's preferred number
@@ -13753,8 +13812,9 @@ function revIDECleanRecentStackList pRecentStackList
    local tCleanList
    
    repeat for each line tRecentStack in pRecentStackList
-      # Ignore broken links
-      if there is not a file tRecentStack then next repeat
+      # Ignore broken links (and list a project by its folder)
+      put __recentStackPath(tRecentStack) into tRecentStack
+      if tRecentStack is empty then next repeat
       # Ignore duplicates
       if tRecentStack is among the lines of tCleanList then next repeat
       
@@ -15551,6 +15611,13 @@ command revUpdateRecentFiles pStack
    end if
 
    if revIDEStackNameIsIDEStack(pStack) then
+      exit revUpdateRecentFiles
+   end if
+
+   # A stack saved as (or loaded from) a project is listed by its project
+   # folder; its filename, if it has one, is the stack file it came from.
+   if the cRevProjectFilePath of stack pStack is not empty then
+      revIDEAddRecentStack the cRevProjectFilePath of stack pStack
       exit revUpdateRecentFiles
    end if
 
