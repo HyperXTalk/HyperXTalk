@@ -534,6 +534,31 @@ void MCScreenDC::backdrop_focus_gained()
         do_raise(stk);
 }
 
+// Raises the stacks above the extra backdrop windows once the WM has shown them.
+// enablebackdrop() raises the stacks itself, but Mutter only shows a newly mapped
+// window a little later, so an extra backdrop then ended up above any stack on
+// its monitor (such as the menubar) until something was clicked.  The primary
+// backdrop needs none of this, as the stacks are transient for it.
+static void hxt_raise_stacks_above_extra_backdrops()
+{
+    if (s_extra_backdrops.empty() || !gdk_window_is_visible(s_extra_backdrops[0]))
+        return;
+
+    // Leave things alone if the user has switched to another application.
+    if (s_last_active_xwin != None)
+    {
+        GdkWindow *t_active = x11::gdk_x11_window_lookup_for_display(MCdpy, s_last_active_xwin);
+        if (t_active == nullptr ||
+            (!hxt_is_backdrop_window(t_active) && MCdispatcher->findstackd(t_active) == nullptr))
+            return;
+    }
+
+    for (GdkWindow *stk : s_backdrop_stacks)
+        if (stk && !gdk_window_is_destroyed(stk) && gdk_window_is_visible(stk))
+            gdk_window_raise(stk);
+    gdk_display_flush(MCdpy);
+}
+
 // Called when a non-HXT window becomes active (_NET_ACTIVE_WINDOW changed).
 // With no keep_above, the WM can freely raise the other app above our windows
 // without any help from us.  Nothing to do here.
@@ -2681,6 +2706,14 @@ void MCScreenDC::enablebackdrop(bool p_hard)
     // MDW [17323] - refresh *after* the gdk calls
     MCstacks -> refresh();
 
+    // Raise the stacks again as soon as the WM is likely to have shown the extra
+    // backdrops.  The deferred repaints below do so too, in case it was slower.
+    if (!s_extra_backdrops.empty())
+        g_timeout_add(50, +[](gpointer) -> gboolean {
+            hxt_raise_stacks_above_extra_backdrops();
+            return G_SOURCE_REMOVE;
+        }, nullptr);
+
     // Deferred repaint + position check (200ms): paints all backdrops after the
     // GLib main loop has had a chance to run.
     // to the secondary monitor, so backdrop[0] is no longer occluded on primary.
@@ -2809,6 +2842,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                                              d->tw[i], d->th[i], d->pixel);
                 }
                 x11::XFlush(d->xdpy);
+                hxt_raise_stacks_above_extra_backdrops();
 
                 // Schedule a follow-up repaint at +300ms so the paint happens AFTER
                 // any corrective _NET_MOVERESIZE_WINDOW has been processed by Mutter.
@@ -2841,6 +2875,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                                                      rd2->th[i], rd2->pixel);
                         }
                         x11::XFlush(rd2->xdpy);
+                        hxt_raise_stacks_above_extra_backdrops();
                         return G_SOURCE_REMOVE;
                     },
                     rd,
