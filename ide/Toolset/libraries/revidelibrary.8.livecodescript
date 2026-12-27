@@ -7561,8 +7561,23 @@ function revIDEStandaloneSectionNameToIconName pName
    end switch
 end revIDEStandaloneSectionNameToIconName
 
+/*
+Returns true if pPath is to be opened by the project loader: a project folder,
+the JSON file inside one, or the .hyperxtalk_project file inside a project saved
+by an older version. The extension alone decides, so that a project whose folder
+has been renamed still opens. The loader reports a file that is not a project.
+*/
+private function __isProjectPath pPath
+   return pPath ends with ".hyperxtalk_project" or pPath ends with ".json"
+end __isProjectPath
+
 on revIDEOpenStack pFilePath
    local tError, tStackName
+   
+   if __isProjectPath(pFilePath) then
+      revIDELoadFromProject pFilePath
+      return the result
+   end if
    
    if there is not a file pFilePath then return __revIDEError("Specified file does not exist")
 
@@ -8023,32 +8038,12 @@ on revIDEActionOpenStack
    put the result into tStackFilePaths
    
    repeat for each line tStackFilePath in tStackFilePaths
-      -- Route projects to the project loader, which reports a JSON file that
-      -- is not a project
-      if tStackFilePath ends with ".hyperxtalk_project" or tStackFilePath ends with ".json" then
-         local tProjectFilePath
-         if there is a file tStackFilePath then
-            -- Windows / Linux: user opened the JSON file directly (or, in a
-            -- project saved by an older version, a .hyperxtalk_project file)
-            put tStackFilePath into tProjectFilePath
-         else
-            -- macOS: user selected the package folder; construct the inner JSON path
-            local tBundleLeaf, tProjectBaseName, tSavedDelim
-            put the itemDelimiter into tSavedDelim
-            set the itemDelimiter to "/"
-            put the last item of tStackFilePath into tBundleLeaf
-            set the itemDelimiter to tSavedDelim
-            put char 1 to (length(tBundleLeaf) - length(".hyperxtalk_project")) of tBundleLeaf into tProjectBaseName
-            put tStackFilePath & "/" & tProjectBaseName & ".json" into tProjectFilePath
-         end if
-         revIDELoadFromProject tProjectFilePath
-      else
-         # Check the stack exists
-         if there is not a file tStackFilePath then exit revIDEActionOpenStack
-         
-         # Open the stack
-         revIDEOpenStack tStackFilePath
-      end if
+      # Check the stack exists (a project on macOS is a folder, not a file)
+      if there is not a file tStackFilePath and \
+            not __isProjectPath(tStackFilePath) then exit revIDEActionOpenStack
+      
+      # Open the stack or project
+      revIDEOpenStack tStackFilePath
    end repeat
 end revIDEActionOpenStack
 
