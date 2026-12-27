@@ -4,7 +4,9 @@ hxtField: a one-line text field with the things an ordinary field
 leaves to script: a hint shown while it is empty, a password format that
 shows bullets in place of what is typed, and a check of what was typed
 (a number, a whole number, an email address, a web address, a date, or a
-pattern of your own). Script only: no widget, no external.
+pattern of your own). Script only: no external, and no widget unless the
+control is given an icon, which the SVG Icon widget that comes with
+HyperXTalk draws.
 
    hxtCreateField "Email", "20,20,220,48"
    put the result into tField
@@ -56,6 +58,21 @@ Properties, set and read like built-in ones:
                          valid (empty for the default, a red)
    hxtAppearance         "auto" (the default: follows the system), "light"
                          or "dark"
+   hxtCornerRadius       how round the corners are: 12 by default, 0 for
+                         square corners
+   hxtLeadingIcon        an icon before the text: the name of one of the
+                         icons that come with HyperXTalk ("search"), or an
+                         SVG path; empty for none
+   hxtTrailingIcon       the same, after the text
+   hxtIconColor          the colour of the icons (empty for the default)
+   hxtIconSize           the size of the icons, in pixels
+   hxtLeadingIconOffset  how far the leading icon is from the left edge of
+                         the control (8 by default). It stays the same
+                         when the control is resized
+   hxtTrailingIconOffset how far the trailing icon is from the right edge,
+                         or from the eye button of a password field (8)
+   hxtAutoScale          true (the default) to have the text and the icons
+                         grow and shrink with the height of the control
 
 for passwords:
 
@@ -90,6 +107,8 @@ and for checking what is typed:
                          user presses Return or Enter or leaves the field,
                          or "typing" to check it at every change as well
    hxtValid              whether the text passes now (read only)
+   hxtErrorText          why it does not, as a sentence for the user, or
+                         empty when it does (read only)
 
 The text is checked when the user presses Return or Enter or leaves the
 field. Text that does not pass stays as typed, the control is outlined in
@@ -98,11 +117,19 @@ control is sent hxtTextInvalid in place of hxtTextCommitted. With
 hxtValidateWhen "typing" the outline also appears as soon as what is
 being typed does not pass; the messages are sent as before. A required control that the user tabs
 through without typing is sent the message but is not outlined. Text set
-by script is not checked: read hxtValid.
+by script is not checked: read hxtValid, or send hxtValidate to the
+control to have it checked and outlined as if the user had left it, which
+is what a form's button does before it uses what was typed:
+
+   dispatch "hxtValidate" to group "Email"
+   if the result is false then answer the hxtErrorText of group "Email"
 
 The text font, size and style are the control's own textFont, textSize and
-textStyle. The text keeps its size when the control is resized, and is
-centred in its height. After changing the font or size by script, send
+textStyle, and the text is centred in the control's height. With
+hxtAutoScale the text and the icons grow and shrink with the height of the
+control, keeping the proportion they had; a textSize or hxtIconSize set
+since, in the inspector or by script, is the new proportion. Without it
+they keep their size. After changing the font or size by script, send
 hxtRefresh to the control to have it laid out again.
 
 Messages sent to the control:
@@ -111,7 +138,18 @@ Messages sent to the control:
    hxtTextCommitted pText, pHow     the user pressed Return ("return") or
                                     Enter ("enter"), or left the field
                                     ("leave"), and the text is valid
-   hxtTextInvalid pText, pHow       the same, but the text is not valid
+   hxtTextInvalid pText, pHow, pWhy the same, but the text is not valid;
+                                    pWhy is the control's hxtErrorText
+
+   hxtLeadingIconClicked            the user clicked the leading icon
+   hxtTrailingIconClicked           the user clicked the trailing icon
+
+and messages to send to it:
+
+   hxtValidate                      checks the text and outlines the control
+                                    when it does not pass; the result is
+                                    true or false. Sends no message
+   hxtRefresh                       lays the control out again
 
 The field inside the control also sends what any field sends (openField,
 closeField, exitField, textChanged, focusIn, focusOut), which pass through
@@ -163,6 +201,9 @@ or hxtTextInvalid on Return, Enter or leaving the field.
 
 constant kMinWidth = 60
 constant kMinHeight = 22
+constant kCornerRadius = 12
+constant kIconSize = 16
+constant kIconOffset = 8
 
 local sJoined
 # These belong to one control each: the script locals of a behaviour are
@@ -352,6 +393,119 @@ private function isHidden
    return (the cPassword of me is true) and (sRevealed is not true)
 end isHidden
 
+# How round the corners are. A control made before there was a setting
+# has none, and keeps the corners it was made with.
+private function cornerRadius
+   if the cRadius of me is a number then return the cRadius of me
+   return kCornerRadius
+end cornerRadius
+
+# Whether the control has an icon: "lead" before the text, "trail" after.
+private function iconOf pWhich
+   if pWhich is "lead" then return the cLeadIcon of me
+   return the cTrailIcon of me
+end iconOf
+
+private function hasIcon pWhich
+   if iconOf(pWhich) is empty then return false
+   return there is a widget pWhich of me
+end hasIcon
+
+# The SVG path of an icon given by name, or the path itself.
+private function iconPathOf pIcon
+   local tPath, tError
+   try
+      put iconSVGPathFromName(pIcon) into tPath
+   catch tError
+      put empty into tPath
+   end try
+   if tPath is not empty then return tPath
+   return pIcon
+end iconPathOf
+
+# Gives the control an icon, changes it or takes it away. The widget that
+# draws it is only made when there is an icon to draw.
+private command setIcon pWhich, pIcon
+   local tError, tFailed, tRect
+   replace return with space in pIcon
+   put word 1 to -1 of pIcon into pIcon
+   # A new widget is bigger than the control and would stretch it: the
+   # control is laid out again for the rectangle it has now.
+   put the rect of me into tRect
+   lock screen
+   if pIcon is empty then
+      if there is a widget pWhich of me then
+         lock messages
+         delete widget pWhich of me
+         unlock messages
+      end if
+   else
+      if there is not a widget pWhich of me then
+         # Making a widget of a kind that is not loaded does not fail: it
+         # leaves an empty widget behind. So the kind is asked for first.
+         put "com.livecode.widget.svgpath" is not among the lines of the loadedExtensions into tFailed
+         if not tFailed then
+            lock messages
+            try
+               create widget pWhich as "com.livecode.widget.svgpath" in me
+               set the rect of widget pWhich of me to box(item 1 of tRect + 2, item 2 of tRect + 2, item 1 of tRect + 8, item 2 of tRect + 8)
+               set the traversalOn of widget pWhich of me to false
+            catch tError
+               put true into tFailed
+            end try
+            unlock messages
+         end if
+         if tFailed then
+            unlock screen
+            throw "hxtField: an icon needs the SVG Icon widget (com.livecode.widget.svgpath), which is not loaded"
+         end if
+      end if
+      # The widget refuses what is neither an icon's name nor a path. The
+      # control is left with the icon it had, or none.
+      put false into tFailed
+      try
+         set the iconPath of widget pWhich of me to iconPathOf(pIcon)
+      catch tError
+         put true into tFailed
+      end try
+      if tFailed then
+         if iconOf(pWhich) is empty then
+            lock messages
+            delete widget pWhich of me
+            unlock messages
+         else
+            set the iconPath of widget pWhich of me to iconPathOf(iconOf(pWhich))
+         end if
+         dispatch "hxtafLayout" to me with tRect
+         unlock screen
+         throw "hxtField: not the name of an icon or an SVG path:" && pIcon
+      end if
+   end if
+   if pWhich is "lead" then
+      set the cLeadIcon of me to pIcon
+   else
+      set the cTrailIcon of me to pIcon
+   end if
+   dispatch "hxtafLayout" to me with tRect
+   unlock screen
+end setIcon
+
+private function autoScales
+   return the cAutoScale of me is not false
+end autoScales
+
+# How far an icon is from its edge of the control.
+private function iconOffset pWhich
+   local tOffset
+   if pWhich is "lead" then
+      put the cLeadOffset of me into tOffset
+   else
+      put the cTrailOffset of me into tOffset
+   end if
+   if tOffset is a number then return tOffset
+   return kIconOffset
+end iconOffset
+
 private function hasButton
    return (the cPassword of me is true) and (the cShowButton of me is not false)
 end hasButton
@@ -418,6 +572,8 @@ private function themeOf pControl
    if the cBorder of pControl is not empty then put the cBorder of pControl into tTheme["border"]
    if the cAccent of pControl is not empty then put the cAccent of pControl into tTheme["accent"]
    if the cErrorColor of pControl is not empty then put the cErrorColor of pControl into tTheme["error"]
+   put tTheme["secondary"] into tTheme["icon"]
+   if the cIconColor of pControl is not empty then put the cIconColor of pControl into tTheme["icon"]
    return tTheme
 end themeOf
 
@@ -428,6 +584,7 @@ end themeOf
 on hxtafLayout pRect
    local tLeft, tTop, tRight, tBottom, tHigh, tSize, tLine, tMargin
    local tScale, tHalf, tRise, tX, tY, tPoints, tIndex, tButton, tPupil, tInputRight
+   local tInputLeft, tIconSize, tIconTop, tOffset
    if not isMine() then pass hxtafLayout
    put item 1 of pRect into tLeft
    put item 2 of pRect into tTop
@@ -446,6 +603,28 @@ on hxtafLayout pRect
    # Asked of the field, not the group: with no text size of its own a
    # group does not always report the size its fields inherit.
    put the effective textSize of field "input" of me into tSize
+   put the cIconSize of me into tIconSize
+   if tIconSize is not a number then put kIconSize into tIconSize
+   if autoScales() then
+      # The text and the icons grow and shrink with the height of the
+      # control, keeping the proportion they had. A size set since the
+      # last layout, in the inspector or by script, is the new proportion.
+      if the cTextRatio of me is empty or the cLaidHigh of me is empty then
+         set the cTextRatio of me to tSize / tHigh
+      else if tSize is not the cTextSize of me then
+         set the cTextRatio of me to tSize / the cLaidHigh of me
+      end if
+      put max(8, round(the cTextRatio of me * tHigh)) into tSize
+      set the textSize of me to tSize
+      set the cTextSize of me to tSize
+      if the cIconRatio of me is empty or the cLaidHigh of me is empty then
+         set the cIconRatio of me to tIconSize / tHigh
+      end if
+      put max(6, round(the cIconRatio of me * tHigh)) into tIconSize
+      set the cIconSize of me to tIconSize
+      set the cLaidHigh of me to tHigh
+   end if
+   put min(tIconSize, max(6, tHigh - 4)) into tIconSize
    # The eye is drawn for text of size 13 and grows with the text, but
    # never past what the height of the control has room for.
    put min(tSize / 13, (tHigh - 6) / 16) into tScale
@@ -473,16 +652,39 @@ on hxtafLayout pRect
    else
       put tRight - 2 into tInputRight
    end if
-   set the rect of field "input" of me to box(tLeft + 2, tTop + 2, tInputRight, tBottom - 2)
-   # A line of text of a fixed height, centred in the control. The engine
-   # draws the first line of a field about five pixels above its top
-   # margin.
+   # The icons stand where the text would: the leading one at the left,
+   # the trailing one at the right, before the eye button when there is
+   # one, each at its own distance from that edge.
+   put tLeft + 2 into tInputLeft
+   put tY - tIconSize div 2 into tIconTop
+   if hasIcon("lead") then
+      put iconOffset("lead") into tOffset
+      set the rect of widget "lead" of me to box(tLeft + tOffset, tIconTop, tLeft + tOffset + tIconSize, tIconTop + tIconSize)
+      # The text has a margin of 8 of its own.
+      put tLeft + tOffset + tIconSize - 4 into tInputLeft
+   end if
+   if hasIcon("trail") then
+      put iconOffset("trail") into tOffset
+      if hasButton() then
+         put tButton - tOffset into tX
+      else
+         put tRight - tOffset into tX
+      end if
+      set the rect of widget "trail" of me to box(tX - tIconSize, tIconTop, tX, tIconTop + tIconSize)
+      put tX - tIconSize - 2 into tInputRight
+   end if
+   set the rect of field "input" of me to box(tInputLeft, tTop + 2, tInputRight, tBottom - 2)
+   # A line of text of a fixed height, with its capital letters centred
+   # in the control, which is where the icons are centred too. The engine
+   # starts the first line of a field six pixels above its top margin, and
+   # the middle of a capital letter is 0.7 of the text size below that
+   # (measured from the system font at sizes 10 to 40).
    put round(tSize * 1.3) into tLine
    set the fixedLineHeight of field "input" of me to true
    set the textHeight of field "input" of me to tLine
    set the fixedLineHeight of field "hint" of me to true
    set the textHeight of field "hint" of me to tLine
-   put max(0, (tHigh - 4 - tLine) div 2) + 5 into tMargin
+   put max(0, round(tHigh / 2 - (tSize * 0.7 - 0.6)) + 4) into tMargin
    set the margins of field "input" of me to box(8, tMargin, 4, 0)
    set the rect of field "hint" of me to the rect of field "input" of me
    set the margins of field "hint" of me to box(8, tMargin, 4, 0)
@@ -499,12 +701,18 @@ on resizeControl
 end resizeControl
 
 private command styleControl
-   local tTheme, tHint, tButton, tTip, tName
+   local tTheme, tHint, tButton, tTip, tName, tRadius
    joinMessagePath
    checkSecret
    put themeOf(the long id of me) into tTheme
    lock screen
    set the backgroundColor of graphic "frame" of me to tTheme["fill"]
+   put cornerRadius() into tRadius
+   if the roundRadius of graphic "frame" of me is not tRadius then
+      set the roundRadius of graphic "frame" of me to tRadius
+      # The eye button sits inside the frame, so its corners are tighter.
+      set the roundRadius of graphic "btn" of me to max(0, tRadius - 4)
+   end if
    if sInvalid is true then
       set the lineSize of graphic "frame" of me to 2
       set the foregroundColor of graphic "frame" of me to tTheme["error"]
@@ -541,6 +749,12 @@ private command styleControl
       set the tooltip of graphic tName of me to tTip
    end repeat
    if tButton then set the visible of graphic "eye3" of me to (sRevealed is true)
+   repeat for each item tName in "lead,trail"
+      if there is a widget tName of me then
+         set the foregroundColor of widget tName of me to tTheme["icon"]
+         set the visible of widget tName of me to hasIcon(tName)
+      end if
+   end repeat
    unlock screen
 end styleControl
 
@@ -831,34 +1045,51 @@ private function passesDate pText
    return pText is a date
 end passesDate
 
-# Whether text passes the control's validation.
-private function passes pText
-   local tPattern, tError
-   if pText is empty then return the cRequired of me is not true
+# Why text does not pass the control's validation, as a sentence for the
+# user, or empty when it passes.
+private function failure pText
+   local tPattern, tError, tPasses
+   if pText is empty then
+      if the cRequired of me is true then return "This field is required."
+      return empty
+   end if
    switch the cValidation of me
       case "number"
-         return matchText(pText, "^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)$")
+         if matchText(pText, "^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)$") then return empty
+         return "Enter a number."
       case "integer"
-         return matchText(pText, "^[-+]?[0-9]+$")
+         if matchText(pText, "^[-+]?[0-9]+$") then return empty
+         return "Enter a whole number."
       case "email"
-         return matchText(pText, "^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+         if matchText(pText, "^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$") then return empty
+         return "Enter an email address, such as name@example.com."
       case "url"
          # A scheme, an optional user, a host (a dotted name or address,
          # localhost, or an IPv6 address in brackets), an optional port,
          # and whatever follows a /, ? or #. No spaces anywhere.
-         return matchText(pText, "(?i)^(https?|ftp)://([^\s/?#@]+@)?([a-z0-9-]+(\.[a-z0-9-]+)+|localhost|\[[0-9a-f:.]+\])(:[0-9]{1,5})?([/?#]\S*)?$")
+         if matchText(pText, "(?i)^(https?|ftp)://([^\s/?#@]+@)?([a-z0-9-]+(\.[a-z0-9-]+)+|localhost|\[[0-9a-f:.]+\])(:[0-9]{1,5})?([/?#]\S*)?$") then return empty
+         return "Enter a web address that starts with http://, https:// or ftp://."
       case "date"
-         return passesDate(pText)
+         if passesDate(pText) then return empty
+         if dateOrder() is "mdy" then return "Enter a date, such as 12/24/2026."
+         return "Enter a date, such as 24/12/2026."
       case "pattern"
          put the cPattern of me into tPattern
-         if tPattern is empty then return true
+         if tPattern is empty then return empty
+         put false into tPasses
          try
-            return matchText(pText, "^(?:" & tPattern & ")$")
+            put matchText(pText, "^(?:" & tPattern & ")$") into tPasses
          catch tError
          end try
-         return false
+         if tPasses then return empty
+         return "This is not in the form that is asked for."
    end switch
-   return true
+   return empty
+end failure
+
+# Whether text passes the control's validation.
+private function passes pText
+   return failure(pText) is empty
 end passes
 
 # The user pressed Return or Enter, or left the field.
@@ -878,7 +1109,7 @@ private command committed pHow
          put true into sInvalid
          styleControl
       end if
-      dispatch "hxtTextInvalid" to me with tText, pHow
+      dispatch "hxtTextInvalid" to me with tText, pHow, failure(tText)
    end if
 end committed
 
@@ -1015,9 +1246,26 @@ private function onButton
    return the short name of the target is among the items of "btn,eye1,eye2,eye3"
 end onButton
 
+# Which icon the click was on: "lead", "trail" or empty.
+private function onIcon
+   if word 1 of the name of the target is not "widget" then return empty
+   if the short name of the target is among the items of "lead,trail" then return the short name of the target
+   return empty
+end onIcon
+
+private command iconClicked pWhich, pButton
+   if pButton is not 1 then exit iconClicked
+   if pWhich is "lead" then
+      dispatch "hxtLeadingIconClicked" to me
+   else
+      dispatch "hxtTrailingIconClicked" to me
+   end if
+end iconClicked
+
 on mouseDown pButton
    if not isMine() then pass mouseDown
    if onButton() then exit mouseDown
+   if onIcon() is not empty then exit mouseDown
    # A click on the edge of the control, outside the field, goes to it.
    if the short name of the target is "frame" and pButton is 1 then
       select after text of field "input" of me
@@ -1028,6 +1276,10 @@ end mouseDown
 
 on mouseUp pButton
    if not isMine() then pass mouseUp
+   if onIcon() is not empty then
+      iconClicked onIcon(), pButton
+      exit mouseUp
+   end if
    if onButton() then
       if pButton is 1 then set the hxtObscured of me to (sRevealed is true)
       exit mouseUp
@@ -1037,6 +1289,10 @@ end mouseUp
 
 on mouseDoubleUp pButton
    if not isMine() then pass mouseDoubleUp
+   if onIcon() is not empty then
+      iconClicked onIcon(), pButton
+      exit mouseDoubleUp
+   end if
    if onButton() then
       if pButton is 1 then set the hxtObscured of me to (sRevealed is true)
       exit mouseDoubleUp
@@ -1057,6 +1313,50 @@ on preOpenControl
    pass preOpenControl
 end preOpenControl
 
+/**
+Summary: Checks the text of an hxtField and outlines it when it does not pass
+
+Syntax: dispatch "hxtValidate" to <control>
+
+The result: True when the text passes the control's validation, false when it does not.
+
+Example:
+dispatch "hxtValidate" to group "Email"
+if the result is false then
+   answer the hxtErrorText of group "Email"
+   exit mouseUp
+end if
+
+Description:
+Send hxtValidate to an hxtField to have its text checked as it is when the
+user leaves the field: a control whose text does not pass is outlined in
+its <hxtErrorColor>, and one that does pass loses its outline. A required
+control that is empty is outlined too. No message is sent.
+
+Use it where text is used without the user having left the field, or was
+set by script, such as in the button of a form.
+*/
+on hxtValidate
+   local tValid
+   if not isMine() then pass hxtValidate
+   checkSecret
+   put passes(currentText()) into tValid
+   if (not tValid) is not (sInvalid is true) then
+      put (not tValid) into sInvalid
+      styleControl
+   end if
+   return tValid
+end hxtValidate
+
+/**
+Summary: Lays an hxtField out again
+
+Syntax: dispatch "hxtRefresh" to <control>
+
+Description:
+Send hxtRefresh to an hxtField after changing its textFont or textSize by
+script, to have the text centred in the control for the new size.
+*/
 on hxtRefresh
    if not isMine() then pass hxtRefresh
    dispatch "hxtafLayout" to me with the rect of me
@@ -1098,6 +1398,22 @@ end refreshStackOf
 -- Properties
 --------------------------------------------------------------------------------
 
+/**
+Summary: The text of an hxtField
+
+Syntax: set the hxtText of <control> to <text>
+Syntax: get the hxtText of <control>
+
+Description:
+The text of the control, on one line. In a password field it is the real
+text, whatever the field shows: the field itself holds only bullets.
+
+Setting it sends no message and does not outline text that does not pass
+the control's validation: read <hxtValid> or send <hxtValidate>.
+
+A password is kept in memory only. It is not saved with the stack, so a
+password field is empty when its stack is next opened.
+*/
 getProp hxtText
    if not isMine() then pass hxtText
    checkSecret
@@ -1118,6 +1434,16 @@ setProp hxtText pValue
    recheck false
 end hxtText
 
+/**
+Summary: The hint an hxtField shows while it is empty
+
+Syntax: set the hxtPlaceholder of <control> to <text>
+Syntax: get the hxtPlaceholder of <control>
+
+Description:
+One line of text, shown greyed while the control is empty. It stays
+readable in a password field.
+*/
 getProp hxtPlaceholder
    if not isMine() then pass hxtPlaceholder
    return the cPlaceholder of me
@@ -1129,6 +1455,16 @@ setProp hxtPlaceholder pValue
    styleControl
 end hxtPlaceholder
 
+/**
+Summary: The text style of an hxtField's hint
+
+Syntax: set the hxtPlaceholderStyle of <control> to <style>
+Syntax: get the hxtPlaceholderStyle of <control>
+
+Description:
+A text style, such as "plain" (the default), "italic" or "bold", or a list
+of styles as the textStyle property takes them.
+*/
 getProp hxtPlaceholderStyle
    if not isMine() then pass hxtPlaceholderStyle
    if the cHintStyle of me is empty then return "plain"
@@ -1151,6 +1487,16 @@ setProp hxtPlaceholderStyle pValue
    styleControl
 end hxtPlaceholderStyle
 
+/**
+Summary: The colour of an hxtField's hint
+
+Syntax: set the hxtPlaceholderColor of <control> to <color>
+Syntax: get the hxtPlaceholderColor of <control>
+
+Description:
+A colour, or empty (the default) for a grey that suits the control's
+appearance.
+*/
 getProp hxtPlaceholderColor
    if not isMine() then pass hxtPlaceholderColor
    return the cHintColor of me
@@ -1162,6 +1508,17 @@ setProp hxtPlaceholderColor pValue
    styleControl
 end hxtPlaceholderColor
 
+/**
+Summary: Whether an hxtField's hint slides away when typing starts
+
+Syntax: set the hxtAnimated of <control> to { true | false }
+Syntax: get the hxtAnimated of <control>
+
+Description:
+When true the hint slides out to the right as the user starts typing and
+back in when the control is emptied. False by default. <hxtAnimationDuration>
+says how long it takes.
+*/
 getProp hxtAnimated
    if not isMine() then pass hxtAnimated
    return the cAnimated of me is true
@@ -1174,6 +1531,15 @@ setProp hxtAnimated pValue
    stopSlide
 end hxtAnimated
 
+/**
+Summary: How long an hxtField's hint takes to slide, in milliseconds
+
+Syntax: set the hxtAnimationDuration of <control> to <milliseconds>
+Syntax: get the hxtAnimationDuration of <control>
+
+Description:
+A number of milliseconds, 250 by default. Used when <hxtAnimated> is true.
+*/
 getProp hxtAnimationDuration
    if not isMine() then pass hxtAnimationDuration
    if the cDuration of me is not a number then return 250
@@ -1186,6 +1552,16 @@ setProp hxtAnimationDuration pValue
    set the cDuration of me to round(pValue)
 end hxtAnimationDuration
 
+/**
+Summary: The colour of an hxtField's text
+
+Syntax: set the hxtTextColor of <control> to <color>
+Syntax: get the hxtTextColor of <control>
+
+Description:
+A colour, or empty (the default) for one that suits the control's
+appearance.
+*/
 getProp hxtTextColor
    if not isMine() then pass hxtTextColor
    return the cTextColor of me
@@ -1197,6 +1573,16 @@ setProp hxtTextColor pValue
    styleControl
 end hxtTextColor
 
+/**
+Summary: The colour of the inside of an hxtField
+
+Syntax: set the hxtFillColor of <control> to <color>
+Syntax: get the hxtFillColor of <control>
+
+Description:
+A colour, or empty (the default) for one that suits the control's
+appearance.
+*/
 getProp hxtFillColor
    if not isMine() then pass hxtFillColor
    return the cFill of me
@@ -1208,6 +1594,17 @@ setProp hxtFillColor pValue
    styleControl
 end hxtFillColor
 
+/**
+Summary: The colour of an hxtField's outline
+
+Syntax: set the hxtBorderColor of <control> to <color>
+Syntax: get the hxtBorderColor of <control>
+
+Description:
+A colour, or empty (the default) for one that suits the control's
+appearance. The outline has the <hxtAccentColor> while the control has the
+focus and the <hxtErrorColor> while its text is not valid.
+*/
 getProp hxtBorderColor
    if not isMine() then pass hxtBorderColor
    return the cBorder of me
@@ -1219,6 +1616,15 @@ setProp hxtBorderColor pValue
    styleControl
 end hxtBorderColor
 
+/**
+Summary: The colour of an hxtField's outline while it has the focus
+
+Syntax: set the hxtAccentColor of <control> to <color>
+Syntax: get the hxtAccentColor of <control>
+
+Description:
+A colour, or empty (the default) for the system's blue.
+*/
 getProp hxtAccentColor
    if not isMine() then pass hxtAccentColor
    return the cAccent of me
@@ -1230,6 +1636,17 @@ setProp hxtAccentColor pValue
    styleControl
 end hxtAccentColor
 
+/**
+Summary: Whether an hxtField is drawn light or dark
+
+Syntax: set the hxtAppearance of <control> to { auto | light | dark }
+Syntax: get the hxtAppearance of <control>
+
+Description:
+With "auto" (the default) the control follows the system and changes with
+it. "light" and "dark" fix it. Colours that have been set are kept in
+either.
+*/
 getProp hxtAppearance
    if not isMine() then pass hxtAppearance
    if the cAppearance of me is empty then return "auto"
@@ -1243,6 +1660,23 @@ setProp hxtAppearance pValue
    styleControl
 end hxtAppearance
 
+/**
+Summary: Whether an hxtField is a password field
+
+Syntax: set the hxtPassword of <control> to { true | false }
+Syntax: get the hxtPassword of <control>
+
+Description:
+When true every letter is shown as a bullet and the field itself holds
+nothing but bullets, so copying it, dragging it or reading the text of the
+field gives nothing away; Cut, Copy and Undo do nothing. The password is
+read from <hxtText>. It is kept in memory only and is never saved with the
+stack.
+
+<hxtShowButton> gives the control a button that shows the password as
+typed, and <hxtRevealDelay> keeps the letter just typed readable for a
+moment.
+*/
 getProp hxtPassword
    if not isMine() then pass hxtPassword
    return the cPassword of me is true
@@ -1269,6 +1703,215 @@ setProp hxtPassword pValue
    dispatch "hxtafLayout" to me with the rect of me
 end hxtPassword
 
+/**
+Summary: How round the corners of an hxtField are
+
+Syntax: set the hxtCornerRadius of <control> to <radius>
+Syntax: get the hxtCornerRadius of <control>
+
+Description:
+A whole number, 12 by default. Set it to 0 for square corners, to have the
+control sit with ordinary fields and buttons.
+*/
+getProp hxtCornerRadius
+   if not isMine() then pass hxtCornerRadius
+   return cornerRadius()
+end hxtCornerRadius
+
+setProp hxtCornerRadius pValue
+   if not isMine() then pass hxtCornerRadius
+   if pValue is not a number or pValue < 0 then throw "hxtField: hxtCornerRadius is a number, 0 or more"
+   set the cRadius of me to round(pValue)
+   styleControl
+end hxtCornerRadius
+
+/**
+Summary: An icon before the text of an hxtField
+
+Syntax: set the hxtLeadingIcon of <control> to <icon>
+Syntax: get the hxtLeadingIcon of <control>
+
+Description:
+The name of one of the icons that come with HyperXTalk, such as "search"
+(the names the iconNames function lists), or an SVG path of your own.
+Empty, the default, for no icon.
+
+The icon stands at the left of the control, as high as a line of text, and
+the text starts after it. It has the <hxtIconColor>. When the user clicks
+it the control is sent hxtLeadingIconClicked, with no parameters.
+
+The icon is drawn by the SVG Icon widget (com.livecode.widget.svgpath),
+which has to be loaded; in a standalone it has to be included.
+*/
+getProp hxtLeadingIcon
+   if not isMine() then pass hxtLeadingIcon
+   return iconOf("lead")
+end hxtLeadingIcon
+
+setProp hxtLeadingIcon pValue
+   if not isMine() then pass hxtLeadingIcon
+   setIcon "lead", pValue
+end hxtLeadingIcon
+
+/**
+Summary: An icon after the text of an hxtField
+
+Syntax: set the hxtTrailingIcon of <control> to <icon>
+Syntax: get the hxtTrailingIcon of <control>
+
+Description:
+The name of one of the icons that come with HyperXTalk, such as "times
+circle" (the names the iconNames function lists), or an SVG path of your
+own. Empty, the default, for no icon.
+
+The icon stands at the right of the control, before the eye button of a
+password field, and the text ends before it. It has the <hxtIconColor>.
+When the user clicks it the control is sent hxtTrailingIconClicked, with
+no parameters.
+
+The icon is drawn by the SVG Icon widget (com.livecode.widget.svgpath),
+which has to be loaded; in a standalone it has to be included.
+*/
+getProp hxtTrailingIcon
+   if not isMine() then pass hxtTrailingIcon
+   return iconOf("trail")
+end hxtTrailingIcon
+
+setProp hxtTrailingIcon pValue
+   if not isMine() then pass hxtTrailingIcon
+   setIcon "trail", pValue
+end hxtTrailingIcon
+
+/**
+Summary: The colour of an hxtField's icons
+
+Syntax: set the hxtIconColor of <control> to <color>
+Syntax: get the hxtIconColor of <control>
+
+Description:
+A colour for the <hxtLeadingIcon> and the <hxtTrailingIcon>, or empty (the
+default) for one that suits the control's appearance.
+*/
+getProp hxtIconColor
+   if not isMine() then pass hxtIconColor
+   return the cIconColor of me
+end hxtIconColor
+
+setProp hxtIconColor pValue
+   if not isMine() then pass hxtIconColor
+   set the cIconColor of me to pValue
+   styleControl
+end hxtIconColor
+
+/**
+Summary: The size of an hxtField's icons, in pixels
+
+Syntax: set the hxtIconSize of <control> to <pixels>
+Syntax: get the hxtIconSize of <control>
+
+Description:
+The width and height of the <hxtLeadingIcon> and the <hxtTrailingIcon>, 16
+by default in a control 28 high. With <hxtAutoScale> the icons grow and
+shrink with the height of the control, and the size that is set is kept
+as a proportion of that height. An icon is never higher than the control.
+*/
+getProp hxtIconSize
+   if not isMine() then pass hxtIconSize
+   if the cIconSize of me is a number then return the cIconSize of me
+   return kIconSize
+end hxtIconSize
+
+setProp hxtIconSize pValue
+   if not isMine() then pass hxtIconSize
+   if pValue is not a number or pValue < 1 then throw "hxtField: hxtIconSize is a number of pixels"
+   set the cIconSize of me to round(pValue)
+   set the cIconRatio of me to round(pValue) / the height of me
+   dispatch "hxtafLayout" to me with the rect of me
+end hxtIconSize
+
+/**
+Summary: How far an hxtField's leading icon is from the left edge of the control
+
+Syntax: set the hxtLeadingIconOffset of <control> to <pixels>
+Syntax: get the hxtLeadingIconOffset of <control>
+
+Description:
+A number of pixels, 8 by default. It stays the same when the control is
+resized, whatever the size of the icon.
+*/
+getProp hxtLeadingIconOffset
+   if not isMine() then pass hxtLeadingIconOffset
+   return iconOffset("lead")
+end hxtLeadingIconOffset
+
+setProp hxtLeadingIconOffset pValue
+   if not isMine() then pass hxtLeadingIconOffset
+   if pValue is not a number or pValue < 0 then throw "hxtField: hxtLeadingIconOffset is a number of pixels"
+   set the cLeadOffset of me to round(pValue)
+   dispatch "hxtafLayout" to me with the rect of me
+end hxtLeadingIconOffset
+
+/**
+Summary: How far an hxtField's trailing icon is from the right edge of the control
+
+Syntax: set the hxtTrailingIconOffset of <control> to <pixels>
+Syntax: get the hxtTrailingIconOffset of <control>
+
+Description:
+A number of pixels, 8 by default. In a password field that has its eye
+button it is the distance from that button. It stays the same when the
+control is resized, whatever the size of the icon.
+*/
+getProp hxtTrailingIconOffset
+   if not isMine() then pass hxtTrailingIconOffset
+   return iconOffset("trail")
+end hxtTrailingIconOffset
+
+setProp hxtTrailingIconOffset pValue
+   if not isMine() then pass hxtTrailingIconOffset
+   if pValue is not a number or pValue < 0 then throw "hxtField: hxtTrailingIconOffset is a number of pixels"
+   set the cTrailOffset of me to round(pValue)
+   dispatch "hxtafLayout" to me with the rect of me
+end hxtTrailingIconOffset
+
+/**
+Summary: Whether the text and icons of an hxtField grow and shrink with its height
+
+Syntax: set the hxtAutoScale of <control> to { true | false }
+Syntax: get the hxtAutoScale of <control>
+
+Description:
+True by default: when the control is made higher or lower its text and its
+icons change size with it, keeping the proportion they had. A textSize or
+<hxtIconSize> set since, in the inspector or by script, is the new
+proportion. When false they keep the size they have.
+*/
+getProp hxtAutoScale
+   if not isMine() then pass hxtAutoScale
+   return autoScales()
+end hxtAutoScale
+
+setProp hxtAutoScale pValue
+   if not isMine() then pass hxtAutoScale
+   if pValue is not a boolean then throw "hxtField: hxtAutoScale is true or false"
+   set the cAutoScale of me to pValue
+   # The proportions are taken afresh from the sizes as they are now.
+   set the cTextRatio of me to empty
+   set the cIconRatio of me to empty
+   dispatch "hxtafLayout" to me with the rect of me
+end hxtAutoScale
+
+/**
+Summary: Whether a password hxtField shows bullets
+
+Syntax: set the hxtObscured of <control> to { true | false }
+Syntax: get the hxtObscured of <control>
+
+Description:
+True while the password is shown as bullets, false while it is shown as
+typed. It is what the control's eye button changes. A password is hidden
+again when its card is next opened.
+*/
 getProp hxtObscured
    if not isMine() then pass hxtObscured
    return sRevealed is not true
@@ -1286,6 +1929,15 @@ setProp hxtObscured pValue
    styleControl
 end hxtObscured
 
+/**
+Summary: Whether a password hxtField has a button that shows the password
+
+Syntax: set the hxtShowButton of <control> to { true | false }
+Syntax: get the hxtShowButton of <control>
+
+Description:
+True by default. The button is only there while <hxtPassword> is true.
+*/
 getProp hxtShowButton
    if not isMine() then pass hxtShowButton
    return the cShowButton of me is not false
@@ -1298,6 +1950,15 @@ setProp hxtShowButton pValue
    dispatch "hxtafLayout" to me with the rect of me
 end hxtShowButton
 
+/**
+Summary: How long the letter just typed in a password hxtField stays readable
+
+Syntax: set the hxtRevealDelay of <control> to <milliseconds>
+Syntax: get the hxtRevealDelay of <control>
+
+Description:
+A number of milliseconds, 250 by default; 0 for not at all.
+*/
 getProp hxtRevealDelay
    if not isMine() then pass hxtRevealDelay
    if the cRevealDelay of me is not a number then return 0
@@ -1310,6 +1971,38 @@ setProp hxtRevealDelay pValue
    set the cRevealDelay of me to round(pValue)
 end hxtRevealDelay
 
+/**
+Summary: What the text of an hxtField is checked as
+
+Syntax: set the hxtValidation of <control> to { none | number | integer | email | url | date | pattern }
+Syntax: get the hxtValidation of <control>
+
+Description:
+- "none" (the default): any text passes.
+- "number": 12, -3.5 or .5.
+- "integer": a whole number.
+- "email": an email address.
+- "url": a web address that starts with http://, https:// or ftp:// and
+has a host name (example.com, localhost) or an address, with an optional
+port, path, query and fragment and no spaces.
+- "date": the year first (2026-12-24), or the day and month in the order
+<hxtDateOrder> gives (24/12/2026), with -, / or . between the numbers and
+checked against the calendar; or a date with the name of a month
+(24 Dec 2026).
+- "pattern": text that matches the regular expression in <hxtPattern>.
+
+An empty control passes unless <hxtRequired> is true.
+
+The text is checked when the user presses Return or Enter or leaves the
+field, and at every change too when <hxtValidateWhen> is "typing". Text
+that does not pass stays as typed, the control is outlined in the
+<hxtErrorColor> until its text does pass, and it is sent hxtTextInvalid
+with the text, how it was entered ("return", "enter" or "leave") and the
+<hxtErrorText>, in place of hxtTextCommitted.
+
+Text set by script is not checked: read <hxtValid>, or send <hxtValidate>
+to have the control outlined as well.
+*/
 getProp hxtValidation
    if not isMine() then pass hxtValidation
    if the cValidation of me is empty then return "none"
@@ -1324,6 +2017,17 @@ setProp hxtValidation pValue
    recheck false
 end hxtValidation
 
+/**
+Summary: The regular expression the text of an hxtField has to match
+
+Syntax: set the hxtPattern of <control> to <pattern>
+Syntax: get the hxtPattern of <control>
+
+Description:
+Used when <hxtValidation> is "pattern". The whole text has to match, so
+"[A-Z]{2}[0-9]{4}" passes AB1234 and nothing longer. Setting text that is
+not a regular expression throws an error.
+*/
 getProp hxtPattern
    if not isMine() then pass hxtPattern
    return the cPattern of me
@@ -1343,6 +2047,17 @@ setProp hxtPattern pValue
    recheck false
 end hxtPattern
 
+/**
+Summary: Whether an empty hxtField is not valid
+
+Syntax: set the hxtRequired of <control> to { true | false }
+Syntax: get the hxtRequired of <control>
+
+Description:
+False by default: an empty control passes whatever its <hxtValidation>.
+A required control that the user only tabs through is sent hxtTextInvalid
+but is not outlined until they type in it or press Return.
+*/
 getProp hxtRequired
    if not isMine() then pass hxtRequired
    return the cRequired of me is true
@@ -1355,12 +2070,51 @@ setProp hxtRequired pValue
    recheck false
 end hxtRequired
 
+/**
+Summary: Whether the text of an hxtField passes its validation now
+
+Syntax: get the hxtValid of <control>
+
+Description:
+Read only. It is worked out when it is read, from the text as it is, so
+it is right for text set by script too. It is true for a control with no
+<hxtValidation> that is not <hxtRequired>.
+
+Reading it changes nothing about how the control looks: send <hxtValidate>
+to have a control that does not pass outlined as well.
+*/
 getProp hxtValid
    if not isMine() then pass hxtValid
    checkSecret
    return passes(currentText())
 end hxtValid
 
+/**
+Summary: Why the text of an hxtField does not pass its validation
+
+Syntax: get the hxtErrorText of <control>
+
+Description:
+Read only. A sentence for the user, such as "Enter an email address,
+such as name@example.com.", or empty while the text passes. Like <hxtValid>
+it is worked out when it is read. The same sentence is the third parameter
+of the hxtTextInvalid message.
+*/
+getProp hxtErrorText
+   if not isMine() then pass hxtErrorText
+   checkSecret
+   return failure(currentText())
+end hxtErrorText
+
+/**
+Summary: The colour of an hxtField's outline while its text is not valid
+
+Syntax: set the hxtErrorColor of <control> to <color>
+Syntax: get the hxtErrorColor of <control>
+
+Description:
+A colour, or empty (the default) for a red.
+*/
 getProp hxtErrorColor
    if not isMine() then pass hxtErrorColor
    return the cErrorColor of me
@@ -1372,6 +2126,18 @@ setProp hxtErrorColor pValue
    styleControl
 end hxtErrorColor
 
+/**
+Summary: When an hxtField checks what is typed
+
+Syntax: set the hxtValidateWhen of <control> to { leave | typing }
+Syntax: get the hxtValidateWhen of <control>
+
+Description:
+With "leave" (the default) the text is checked when the user presses
+Return or Enter or leaves the field. With "typing" it is checked at every
+change as well, so the outline appears as soon as what is being typed does
+not pass. The messages are sent on Return, Enter and leaving in both.
+*/
 getProp hxtValidateWhen
    if not isMine() then pass hxtValidateWhen
    if the cValidateWhen of me is "typing" then return "typing"
@@ -1386,6 +2152,16 @@ setProp hxtValidateWhen pValue
    recheck false
 end hxtValidateWhen
 
+/**
+Summary: Whether the day or the month comes first in a date typed into an hxtField
+
+Syntax: set the hxtDateOrder of <control> to { system | dmy | mdy }
+Syntax: get the hxtDateOrder of <control>
+
+Description:
+Used when <hxtValidation> is "date", for a date written in numbers.
+"system" (the default) takes the order from the system's date format.
+*/
 getProp hxtDateOrder
    if not isMine() then pass hxtDateOrder
    if the cDateOrder of me is among the items of "dmy,mdy" then return the cDateOrder of me

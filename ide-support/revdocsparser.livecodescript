@@ -568,6 +568,14 @@ on revDocsExtractDocBlocks pText, pSource, @rAPIData, @rLibraryData
                put true into tEntryEnded
                put true into tEntryData["need_docs"]
                break
+            case "getprop"
+            case "setprop"
+               # A property of a script library: the docs go before either
+               # handler, and the entry runs to the handler's end.
+               put word 2 of tLine into tEntryData["name"]
+               put "property" into tEntryData["type"]
+               put false into tEntryData["need_docs"]
+               break
             case "on"
                if tIsLCIDL then
                   put false into tInEntry

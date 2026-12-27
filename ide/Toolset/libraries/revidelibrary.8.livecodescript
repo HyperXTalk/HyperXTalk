@@ -6922,6 +6922,15 @@ function revIDEGetHxtFieldProperty pObject, pProperty, @rEffective
    switch pProperty
       case "hxtText"
          put the hxtText of pObject into tValue
+         # A password that is hidden in the control is not shown here
+         # either: one bullet for each letter.
+         if the hxtPassword of pObject and the hxtObscured of pObject then
+            local tBullets
+            repeat the number of chars of tValue times
+               put numToCodepoint(0x25CF) after tBullets
+            end repeat
+            put tBullets into tValue
+         end if
          break
       case "hxtPlaceholder"
          put the hxtPlaceholder of pObject into tValue
@@ -6983,6 +6992,32 @@ function revIDEGetHxtFieldProperty pObject, pProperty, @rEffective
       case "hxtAppearance"
          put the hxtAppearance of pObject into tValue
          break
+      case "hxtCornerRadius"
+         put the hxtCornerRadius of pObject into tValue
+         break
+      case "hxtLeadingIcon"
+      case "hxtLeadingIconName"
+         put the hxtLeadingIcon of pObject into tValue
+         break
+      case "hxtTrailingIcon"
+      case "hxtTrailingIconName"
+         put the hxtTrailingIcon of pObject into tValue
+         break
+      case "hxtIconColor"
+         put the hxtIconColor of pObject into tValue
+         break
+      case "hxtIconSize"
+         put the hxtIconSize of pObject into tValue
+         break
+      case "hxtLeadingIconOffset"
+         put the hxtLeadingIconOffset of pObject into tValue
+         break
+      case "hxtTrailingIconOffset"
+         put the hxtTrailingIconOffset of pObject into tValue
+         break
+      case "hxtAutoScale"
+         put the hxtAutoScale of pObject into tValue
+         break
       case "textFont"
          put the textFont of pObject into tValue
          if tValue is empty then
@@ -7012,6 +7047,12 @@ on revIDESetHxtFieldProperty pObject, pProperty, pValue
    try
       switch pProperty
          case "hxtText"
+            # Bullets are what the inspector showed for a hidden password,
+            # not something that was typed: the password is left alone.
+            if the hxtPassword of pObject and the hxtObscured of pObject \
+                  and pValue contains numToCodepoint(0x25CF) then
+               break
+            end if
             set the hxtText of pObject to pValue
             break
          case "hxtPlaceholder"
@@ -7073,6 +7114,34 @@ on revIDESetHxtFieldProperty pObject, pProperty, pValue
             break
          case "hxtAppearance"
             set the hxtAppearance of pObject to pValue
+            break
+         case "hxtCornerRadius"
+            set the hxtCornerRadius of pObject to pValue
+            break
+         # An icon has two rows in the inspector: its name or path as
+         # text, which can be emptied, and the icon picker.
+         case "hxtLeadingIcon"
+         case "hxtLeadingIconName"
+            set the hxtLeadingIcon of pObject to pValue
+            break
+         case "hxtTrailingIcon"
+         case "hxtTrailingIconName"
+            set the hxtTrailingIcon of pObject to pValue
+            break
+         case "hxtIconColor"
+            set the hxtIconColor of pObject to pValue
+            break
+         case "hxtIconSize"
+            set the hxtIconSize of pObject to pValue
+            break
+         case "hxtLeadingIconOffset"
+            set the hxtLeadingIconOffset of pObject to pValue
+            break
+         case "hxtTrailingIconOffset"
+            set the hxtTrailingIconOffset of pObject to pValue
+            break
+         case "hxtAutoScale"
+            set the hxtAutoScale of pObject to pValue
             break
          case "textFont"
             set the textFont of pObject to pValue

@@ -9,7 +9,7 @@ The edits a user makes are stood in for by changing the field and sending
 it textChanged, which is all the library is told of a real edit.
 */
 
-global gPfChanged, gPfCommitted, gPfKeys, gPfInvalid
+global gPfChanged, gPfCommitted, gPfKeys, gPfInvalid, gPfIcons
 
 on TestSetup
    local tLibFilename
@@ -37,8 +37,17 @@ on hxtTextCommitted pText, pHow
    put pText & "|" & pHow & return after gPfCommitted
 end hxtTextCommitted
 
-on hxtTextInvalid pText, pHow
-   put pText & "|" & pHow & return after gPfInvalid
+on hxtLeadingIconClicked
+   put "lead" & return after gPfIcons
+end hxtLeadingIconClicked
+
+on hxtTrailingIconClicked
+   put "trail" & return after gPfIcons
+end hxtTrailingIconClicked
+
+on hxtTextInvalid pText, pHow, pWhy
+   if pWhy is empty then put "no reason given" into pWhy
+   put pText & "|" & pHow & "|" & pWhy & return after gPfInvalid
 end hxtTextInvalid
 
 # an hxtField made into a password field.
@@ -322,7 +331,7 @@ on TestLayout
    put the effective textSize of field "input" of tField into tSize
    put the topMargin of field "input" of tField into tTop
    set the rect of tField to "20,20,300,80"
-   TestAssert "text keeps its size when the control grows", the effective textSize of field "input" of tField is tSize
+   TestAssert "text grows with the control", the effective textSize of field "input" of tField is round(tSize / 28 * 60)
    TestAssert "text is moved down to stay centred", the topMargin of field "input" of tField > tTop
    TestAssert "frame fills the control", the rect of graphic "frame" of tField is "20,20,300,80"
    TestAssert "hint lies over the input", the rect of field "hint" of tField is the rect of field "input" of tField
@@ -512,7 +521,7 @@ on TestInvalidOutline
    TestAssert "text set by script is not checked", the foregroundColor of graphic "frame" of tField is tBorder
    TestAssert "but hxtValid tells", the hxtValid of tField is false
    dispatch "returnInField" to field "input" of tField
-   TestAssert "Return on bad text says invalid", line -1 of gPfInvalid is "nope|return" and gPfCommitted is empty
+   TestAssert "Return on bad text says invalid", line -1 of gPfInvalid begins with "nope|return|Enter an email" and gPfCommitted is empty
    TestAssert "outlined in red", the foregroundColor of graphic "frame" of tField is "215,0,21" and the lineSize of graphic "frame" of tField is 2
    TestAssert "the text stays as typed", the hxtText of tField is "nope"
    userEdit tField, "nope@example.com", empty
@@ -589,7 +598,226 @@ on TestInvalidOutline
    set the hxtPattern of tField to ".{8,}"
    set the hxtText of tField to "short"
    dispatch "closeField" to field "input" of tField
-   TestAssert "a password is checked as its real text", line -1 of gPfInvalid is "short|leave"
+   TestAssert "a password is checked as its real text", line -1 of gPfInvalid begins with "short|leave|"
    set the hxtText of tField to "long enough"
    TestAssert "eight letters or more pass", the hxtValid of tField
 end TestInvalidOutline
+
+on TestValidateAndErrorText
+   local tField, tBorder
+   hxtCreateField
+   put the result into tField
+   set the hxtAppearance of tField to "light"
+   put the foregroundColor of graphic "frame" of tField into tBorder
+   TestAssert "no validation, not required: valid", the hxtValid of tField
+   TestAssert "and no error text", the hxtErrorText of tField is empty
+   dispatch "hxtValidate" to tField
+   TestAssert "hxtValidate says true for it", the result is true
+   TestAssert "and does not outline it", the foregroundColor of graphic "frame" of tField is tBorder
+
+   # A required field nobody has typed in.
+   set the hxtRequired of tField to true
+   TestAssert "required and empty: error text", the hxtErrorText of tField is "This field is required."
+   TestAssert "reading it outlines nothing", the foregroundColor of graphic "frame" of tField is tBorder
+   put empty into gPfInvalid
+   put empty into gPfCommitted
+   dispatch "hxtValidate" to tField
+   TestAssert "hxtValidate says false", the result is false
+   TestAssert "and outlines the control", the foregroundColor of graphic "frame" of tField is "215,0,21" and the lineSize of graphic "frame" of tField is 2
+   TestAssert "and sends no message", gPfInvalid is empty and gPfCommitted is empty
+
+   # Text set by script is checked by hxtValidate.
+   set the hxtValidation of tField to "email"
+   set the hxtText of tField to "nope"
+   dispatch "hxtValidate" to tField
+   TestAssert "bad text set by script fails", the result is false
+   TestAssert "with a reason", the hxtErrorText of tField begins with "Enter an email address"
+   set the hxtText of tField to "a@b.org"
+   dispatch "hxtValidate" to tField
+   TestAssert "good text passes", the result is true
+   TestAssert "the outline goes", the foregroundColor of graphic "frame" of tField is tBorder
+   TestAssert "and the error text", the hxtErrorText of tField is empty
+
+   # A reason for every kind.
+   set the hxtRequired of tField to false
+   set the hxtValidation of tField to "number"
+   set the hxtText of tField to "x"
+   TestAssert "number", the hxtErrorText of tField is "Enter a number."
+   set the hxtValidation of tField to "integer"
+   TestAssert "integer", the hxtErrorText of tField is "Enter a whole number."
+   set the hxtValidation of tField to "url"
+   TestAssert "url", the hxtErrorText of tField begins with "Enter a web address"
+   set the hxtValidation of tField to "date"
+   set the hxtDateOrder of tField to "dmy"
+   TestAssert "date, day first", the hxtErrorText of tField is "Enter a date, such as 24/12/2026."
+   set the hxtDateOrder of tField to "mdy"
+   TestAssert "date, month first", the hxtErrorText of tField is "Enter a date, such as 12/24/2026."
+   set the hxtValidation of tField to "pattern"
+   set the hxtPattern of tField to "[0-9]+"
+   TestAssert "pattern", the hxtErrorText of tField is not empty
+   set the hxtText of tField to "42"
+   TestAssert "pattern that passes", the hxtErrorText of tField is empty and the hxtValid of tField
+
+   # The reason goes with the message.
+   set the hxtValidation of tField to "integer"
+   set the hxtText of tField to "1.5"
+   put empty into gPfInvalid
+   dispatch "returnInField" to field "input" of tField
+   TestAssert "hxtTextInvalid carries the reason", line -1 of gPfInvalid is "1.5|return|Enter a whole number."
+
+   # A password is checked as its real text.
+   makePasswordField
+   put the result into tField
+   set the hxtRequired of tField to true
+   dispatch "hxtValidate" to tField
+   TestAssert "an empty required password fails", the result is false
+   set the hxtText of tField to "secret"
+   dispatch "hxtValidate" to tField
+   TestAssert "a password that is there passes", the result is true
+end TestValidateAndErrorText
+
+on TestCornerRadius
+   local tField, tThrew, tError
+   hxtCreateField
+   put the result into tField
+   TestAssert "round corners by default", the hxtCornerRadius of tField is 12 and the roundRadius of graphic "frame" of tField is 12
+   set the hxtCornerRadius of tField to 0
+   TestAssert "zero gives square corners", the roundRadius of graphic "frame" of tField is 0 and the roundRadius of graphic "btn" of tField is 0
+   TestAssert "and is read back", the hxtCornerRadius of tField is 0
+   set the hxtCornerRadius of tField to 6
+   TestAssert "any radius can be set", the roundRadius of graphic "frame" of tField is 6
+   dispatch "hxtRefresh" to tField
+   TestAssert "it is kept when the control is laid out again", the roundRadius of graphic "frame" of tField is 6
+   put false into tThrew
+   try
+      set the hxtCornerRadius of tField to "round"
+   catch tError
+      put tError begins with "hxtField:" into tThrew
+   end try
+   TestAssert "a radius that is not a number is refused", tThrew
+   # A control made before there was a setting.
+   set the cRadius of tField to empty
+   dispatch "hxtRefresh" to tField
+   TestAssert "no setting means the default", the hxtCornerRadius of tField is 12 and the roundRadius of graphic "frame" of tField is 12
+end TestCornerRadius
+
+on TestAutoScale
+   local tField
+   hxtCreateField "Scaled", "20,20,220,48"
+   put the result into tField
+   TestAssert "scales by default", the hxtAutoScale of tField
+   TestAssert "text of 13 in a control 28 high", the effective textSize of field "input" of tField is 13
+   set the rect of tField to "20,20,220,76"
+   TestAssert "twice as high, twice the text", the effective textSize of field "input" of tField is 26
+   set the textSize of tField to 20
+   dispatch "hxtRefresh" to tField
+   TestAssert "a size that is set is kept", the effective textSize of field "input" of tField is 20
+   set the rect of tField to "20,20,220,48"
+   TestAssert "and is the new proportion", the effective textSize of field "input" of tField is 10
+   set the hxtAutoScale of tField to false
+   set the rect of tField to "20,20,220,120"
+   TestAssert "without scaling the text keeps its size", the effective textSize of field "input" of tField is 10
+   set the hxtAutoScale of tField to true
+   set the rect of tField to "20,20,220,220"
+   TestAssert "scaling again starts from the size it has", the effective textSize of field "input" of tField is 20
+end TestAutoScale
+
+on TestIcons
+   local tField, tInputLeft, tInputRight, tThrew, tError
+   # Before the widget that draws icons is loaded, an icon is refused and
+   # nothing is left behind.
+   hxtCreateField "No widget"
+   put the result into tField
+   if "com.livecode.widget.svgpath" is not among the lines of the loadedExtensions then
+      put false into tThrew
+      try
+         set the hxtLeadingIcon of tField to "search"
+      catch tError
+         put tError begins with "hxtField:" into tThrew
+      end try
+      TestAssert "an icon without the SVG Icon widget is refused", tThrew and there is not a widget "lead" of tField
+   end if
+   TestLoadExtension "com.livecode.library.widgetutils"
+   TestLoadExtension "com.livecode.library.iconsvg"
+   TestLoadExtension "com.livecode.widget.svgpath"
+   if "com.livecode.widget.svgpath" is not among the lines of the loadedExtensions then
+      TestSkip "icons", "the SVG Icon widget could not be loaded"
+      exit TestIcons
+   end if
+   hxtCreateField "Search", "20,20,220,48"
+   put the result into tField
+   set the hxtAppearance of tField to "light"
+   TestAssert "no icon, no widget", there is not a widget "lead" of tField and the hxtLeadingIcon of tField is empty
+   put the left of field "input" of tField into tInputLeft
+   put the right of field "input" of tField into tInputRight
+
+   set the hxtLeadingIcon of tField to "search"
+   TestAssert "a leading icon is made", there is a widget "lead" of tField
+   TestAssert "the name is kept", the hxtLeadingIcon of tField is "search"
+   TestAssert "and drawn from its path", the iconPath of widget "lead" of tField is not empty and the iconPath of widget "lead" of tField is not "search"
+   TestAssert "eight pixels from the left edge", the left of widget "lead" of tField is 28
+   TestAssert "sixteen pixels square", the width of widget "lead" of tField is 16 and the height of widget "lead" of tField is 16
+   TestAssert "centred in the height", item 2 of the loc of widget "lead" of tField is item 2 of the loc of tField
+   TestAssert "the text starts after it", the left of field "input" of tField > tInputLeft
+   TestAssert "hint lies over the input", the rect of field "hint" of tField is the rect of field "input" of tField
+   TestAssert "the icon has the secondary colour", the foregroundColor of widget "lead" of tField is "100,100,105"
+   set the hxtIconColor of tField to "255,0,0"
+   TestAssert "or its own", the foregroundColor of widget "lead" of tField is "255,0,0"
+
+   set the hxtLeadingIconOffset of tField to 12
+   TestAssert "the offset can be set", the left of widget "lead" of tField is 32
+   set the rect of tField to "20,20,320,76"
+   TestAssert "and stays when the control is resized", the left of widget "lead" of tField is 32
+   TestAssert "the icon grows with the control", the width of widget "lead" of tField is 32 and the hxtIconSize of tField is 32
+   set the hxtIconSize of tField to 20
+   TestAssert "an icon size can be set", the width of widget "lead" of tField is 20
+   set the rect of tField to "20,20,320,48"
+   TestAssert "and is the new proportion", the width of widget "lead" of tField is 10
+   set the hxtAutoScale of tField to false
+   set the rect of tField to "20,20,320,76"
+   TestAssert "without scaling the icon keeps its size", the width of widget "lead" of tField is 10
+
+   set the hxtTrailingIcon of tField to "M0 0L10 0L10 10Z"
+   TestAssert "a trailing icon from a path", the iconPath of widget "trail" of tField is "M0 0L10 0L10 10Z"
+   TestAssert "eight pixels from the right edge", the right of widget "trail" of tField is 312
+   TestAssert "the text ends before it", the right of field "input" of tField <= the left of widget "trail" of tField
+   set the hxtTrailingIconOffset of tField to 20
+   TestAssert "its offset can be set too", the right of widget "trail" of tField is 300
+   set the hxtPassword of tField to true
+   TestAssert "in a password field it stands before the eye", the right of widget "trail" of tField is the left of graphic "btn" of tField - 20
+   set the hxtPassword of tField to false
+
+   put empty into gPfIcons
+   dispatch "mouseUp" to widget "lead" of tField with 1
+   dispatch "mouseUp" to widget "trail" of tField with 1
+   TestAssert "clicks are told", gPfIcons is "lead" & return & "trail" & return
+   put empty into gPfIcons
+   dispatch "mouseUp" to widget "lead" of tField with 3
+   TestAssert "a right click is not", gPfIcons is empty
+
+   set the hxtLeadingIcon of tField to empty
+   TestAssert "an icon can be taken away", there is not a widget "lead" of tField and the hxtLeadingIcon of tField is empty
+   TestAssert "the text goes back to the edge", the left of field "input" of tField is tInputLeft
+   put false into tThrew
+   try
+      set the hxtLeadingIcon of tField to "no such icon"
+   catch tError
+      put tError begins with "hxtField:" into tThrew
+   end try
+   TestAssert "what is neither a name nor a path is refused", tThrew
+   TestAssert "and leaves no icon behind", there is not a widget "lead" of tField and the hxtLeadingIcon of tField is empty
+   put false into tThrew
+   try
+      set the hxtTrailingIcon of tField to "no such icon"
+   catch tError
+      put true into tThrew
+   end try
+   TestAssert "an icon that was there is kept", tThrew and the hxtTrailingIcon of tField is "M0 0L10 0L10 10Z" and the iconPath of widget "trail" of tField is "M0 0L10 0L10 10Z"
+   put false into tThrew
+   try
+      set the hxtIconSize of tField to "big"
+   catch tError
+      put tError begins with "hxtField:" into tThrew
+   end try
+   TestAssert "an icon size that is not a number is refused", tThrew
+end TestIcons
