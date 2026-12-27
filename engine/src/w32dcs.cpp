@@ -1614,54 +1614,7 @@ void MCScreenDC::processdesktopchanged(bool p_notify, bool p_update_fonts)
 	updatedisplayinfo(t_changed);
 
 	if (t_changed && (backdrop_active || backdrop_hard))
-	{
-		uint4 t_display_count;
-		const MCDisplay *t_displays;
-
-		t_display_count = getdisplays(t_displays, false);
-		// HXT: workarea is in logical coordinates; SetWindowPos needs physical
-		// screen pixels, so convert via logicaltoscreenrect (same as initialisebackdrop).
-		{
-			MCRectangle t_primary_logical = t_displays[getbackdropdisplay(t_display_count, 0)] . workarea;
-			MCRectangle t_primary_screen = logicaltoscreenrect(t_primary_logical);
-			m_backdrop_rect = MCRectangleMake(0, 0, t_primary_logical.width, t_primary_logical.height);
-			SetWindowPos(backdrop_window, NULL, t_primary_screen . x, t_primary_screen . y, t_primary_screen . width, t_primary_screen . height, 0);
-		}
-
-		// HXT: Reposition extra per-display backdrop windows when display config changes.
-		// Recreate them so the count and positions match the new display layout.
-		for (uint32_t i = 0; i < m_extra_backdrop_count; i++)
-		{
-			if (m_extra_backdrop_windows[i] != NULL)
-			{
-				DestroyWindow(m_extra_backdrop_windows[i]);
-				m_extra_backdrop_windows[i] = NULL;
-			}
-		}
-		m_extra_backdrop_count = 0;
-		// The backdropScope can restrict the backdrop to a single display.
-		if (MCbackdropscope != kMCBackdropScopeAll)
-			t_display_count = 1;
-		for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
-		{
-			MCRectangle t_extra_logical = t_displays[i].workarea;
-			if (t_extra_logical.height == t_displays[i].viewport.height)
-				t_extra_logical.height -= 2;
-			MCRectangle t_extra_screen = logicaltoscreenrect(t_extra_logical);
-			HWND t_extra_win = CreateWindowExA(0, MC_BACKDROP_WIN_CLASS_NAME, "", WS_POPUP,
-			    t_extra_screen.x, t_extra_screen.y, t_extra_screen.width, t_extra_screen.height,
-			    invisiblehwnd, NULL, MChInst, NULL);
-			if (t_extra_win != NULL)
-			{
-				m_extra_backdrop_windows[m_extra_backdrop_count] = t_extra_win;
-				m_extra_backdrop_rects[m_extra_backdrop_count]  = MCRectangleMake(0, 0, t_extra_logical.width, t_extra_logical.height);
-				m_extra_backdrop_scales[m_extra_backdrop_count] = m_backdrop_scale;
-				InvalidateRect(t_extra_win, NULL, TRUE);
-				ShowWindow(t_extra_win, SW_SHOW);
-				m_extra_backdrop_count++;
-			}
-		}
-	}
+		updatebackdropdisplays();
 
     // Force a recompute of fonts as they may have changed
 	if (p_update_fonts)
@@ -2041,6 +1994,120 @@ bool MCScreenDC::initialisebackdrop(void)
 	}
 
 	return true;
+}
+
+// Fits the backdrop windows to the displays after they, or their work areas, have
+// changed (a display was added or removed, or the taskbar was moved).
+//
+// The existing windows are moved, not recreated, and nothing is activated, so
+// this does not disturb the stacking order or the application in front.
+//
+// Windows can deliver another WM_SETTINGCHANGE or WM_DISPLAYCHANGE from within
+// the calls made here. That replaces the array getdisplays() returns, so the rects
+// are copied first, and a nested call only asks the outer one to start again.
+void MCScreenDC::updatebackdropdisplays(void)
+{
+	static bool s_updating = false;
+	static bool s_update_again = false;
+
+	if (s_updating)
+	{
+		s_update_again = true;
+		return;
+	}
+
+	s_updating = true;
+	do
+	{
+		s_update_again = false;
+
+		if (backdrop_window == NULL)
+			break;
+
+		uint4 t_display_count;
+		const MCDisplay *t_displays;
+		t_display_count = getdisplays(t_displays, false);
+		if (t_display_count == 0)
+			break;
+
+		// The first window covers the main display, or the one that the
+		// backdropScope asks for. The others only exist if it is "all".
+		uint32_t t_first, t_window_count;
+		t_first = getbackdropdisplay(t_display_count, 0);
+		t_window_count = 1;
+		if (MCbackdropscope == kMCBackdropScopeAll)
+			t_window_count = MCMin((uint32_t)t_display_count, kBackdropExtraMax + 1);
+
+		MCRectangle t_rects[kBackdropExtraMax + 1];
+		for (uint32_t i = 0; i < t_window_count; i++)
+		{
+			const MCDisplay& t_display = t_displays[i == 0 ? t_first : i];
+			t_rects[i] = t_display . workarea;
+			if (t_rects[i] . height == t_display . viewport . height)
+				t_rects[i] . height -= 2;
+		}
+
+		// The backdrop can be hidden while another application is active.
+		bool t_visible;
+		t_visible = IsWindowVisible(backdrop_window) != FALSE;
+
+		// Remove the windows of any displays that have gone.
+		while (m_extra_backdrop_count > t_window_count - 1)
+		{
+			HWND t_window;
+			t_window = m_extra_backdrop_windows[--m_extra_backdrop_count];
+			m_extra_backdrop_windows[m_extra_backdrop_count] = NULL;
+			DestroyWindow(t_window);
+		}
+
+		for (uint32_t i = 0; i < t_window_count && !s_update_again; i++)
+		{
+			// The rect is in logical coordinates, but a window's position is in
+			// physical screen pixels. The drawing code uses a rect at the origin.
+			MCRectangle t_screen_rect, t_draw_rect;
+			t_screen_rect = logicaltoscreenrect(t_rects[i]);
+			t_draw_rect = MCRectangleMake(0, 0, t_rects[i] . width, t_rects[i] . height);
+
+			HWND t_window;
+			bool t_created;
+			t_created = false;
+			if (i == 0)
+			{
+				t_window = backdrop_window;
+				m_backdrop_rect = t_draw_rect;
+			}
+			else
+			{
+				if (i > m_extra_backdrop_count)
+				{
+					t_window = CreateWindowExA(0, MC_BACKDROP_WIN_CLASS_NAME, "", WS_POPUP,
+						t_screen_rect . x, t_screen_rect . y, t_screen_rect . width, t_screen_rect . height,
+						invisiblehwnd, NULL, MChInst, NULL);
+					if (t_window == NULL)
+						break;
+
+					// Record the window before showing it, as restackwindows()
+					// has to know that it is a backdrop.
+					m_extra_backdrop_windows[m_extra_backdrop_count++] = t_window;
+					t_created = true;
+				}
+				else
+					t_window = m_extra_backdrop_windows[i - 1];
+
+				m_extra_backdrop_rects[i - 1] = t_draw_rect;
+				m_extra_backdrop_scales[i - 1] = m_backdrop_scale;
+			}
+
+			// A new window goes just behind the main backdrop, and so behind the
+			// stacks. The others stay where they are in the stacking order.
+			SetWindowPos(t_window, t_created ? backdrop_window : NULL,
+				t_screen_rect . x, t_screen_rect . y, t_screen_rect . width, t_screen_rect . height,
+				SWP_NOACTIVATE | (t_created ? 0 : SWP_NOZORDER) | (t_created && t_visible ? SWP_SHOWWINDOW : 0));
+			InvalidateRect(t_window, NULL, TRUE);
+		}
+	}
+	while (s_update_again);
+	s_updating = false;
 }
 
 void MCScreenDC::finalisebackdrop(void)

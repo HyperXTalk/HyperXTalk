@@ -392,6 +392,7 @@ private:
 
 	bool initialisebackdrop(void);
 	void finalisebackdrop(void);
+	void updatebackdropdisplays(void);
 };
 
 inline Boolean MCScreenDC::isgrabbed()
