@@ -8007,31 +8007,22 @@ on revIDENewSubstackOfStack pStack
 end revIDENewSubstackOfStack
 
 on revIDEActionOpenStack
-   # Popup a file choose
-   revIDEAnswerFileWithTypes "stack,all"
+   # Popup a file choose. A project is a package on macOS and is picked whole;
+   # elsewhere it is a plain folder, so the JSON file inside it is what is picked.
+   if the platform is "MacOS" then
+      revIDEAnswerFileWithTypes "stack,all"
+   else
+      revIDEAnswerFileWithTypes "stackOrProject,all"
+   end if
    
    # Get the path of to the file
    local tStackFilePaths
    put the result into tStackFilePaths
    
    repeat for each line tStackFilePath in tStackFilePaths
-      -- Route .hyperxtalk_project to the project loader
-      if tStackFilePath ends with ".hyperxtalk_project" then
-         local tProjectFilePath
-         if there is a file tStackFilePath then
-            -- Windows / Linux: user opened the JSON file directly
-            put tStackFilePath into tProjectFilePath
-         else
-            -- macOS: user selected the package folder; construct the inner JSON path
-            local tBundleLeaf, tProjectBaseName, tSavedDelim
-            put the itemDelimiter into tSavedDelim
-            set the itemDelimiter to "/"
-            put the last item of tStackFilePath into tBundleLeaf
-            set the itemDelimiter to tSavedDelim
-            put char 1 to (length(tBundleLeaf) - length(".hyperxtalk_project")) of tBundleLeaf into tProjectBaseName
-            put tStackFilePath & "/" & tProjectBaseName & ".json" into tProjectFilePath
-         end if
-         revIDELoadFromProject tProjectFilePath
+      -- Route a project (its folder, or the JSON file inside it) to the project loader
+      if revIDEProjectFolderForPath(tStackFilePath) is not empty then
+         revIDELoadFromProject tStackFilePath
       else
          # Check the stack exists
          if there is not a file tStackFilePath then exit revIDEActionOpenStack
@@ -8212,6 +8203,9 @@ function revIDEAcceptedTypes pType
          return revIDEAcceptedTypes("audio") & comma & revIDEAcceptedTypes("video")
       case "stack"
          return "hyperxtalk,hyperxtalkscript,hyperxtalk_project,livecode,rev,lc,livecodescript,mc,oxtstack,oxtstackscript"
+      case "stackOrProject"
+         # For the Open dialog where a project is a plain folder: its JSON file
+         return revIDEAcceptedTypes("stack") & comma & "json"
       case "text"
          return "txt"
       case "graph"
@@ -8471,6 +8465,7 @@ private function __answerGetTypeString pType
    local tTagString
    switch pType
       case "stack"
+      case "stackOrProject"
          put revIDELocalise("HyperXTalk Stacks") into tTagString
          break
       case "image"
@@ -8503,6 +8498,7 @@ end __answerGetTypeString
 private function __answerGetDefaultInstructions pType
    switch pType
       case "stack"
+      case "stackOrProject"
          return revIDELocalise("Please select a LiveCode stack") 
       case "image"
          return revIDELocalise("Please select an image") 
