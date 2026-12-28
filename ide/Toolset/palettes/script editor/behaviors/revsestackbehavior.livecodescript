@@ -266,7 +266,7 @@ command revSESetMode pMode
       seUpdateWindowTitle tObject
    end if
    
-   send "setCurrentTab tLastSelectedPane" to group "Pane Tabs" of me
+   send "setCurrentTab tLastSelectedPane" to sePaneTabs()
    send "update" to group "Toolbar" of me
    
    actionResizeStack
@@ -291,7 +291,7 @@ command revSEUpdate pPrefsChanged
    --   end if
    
    send "update" to group "Toolbar" of me
-   send "refreshCurrentPane" to group "Panes" of me
+   send "refreshCurrentPane" to sePanes()
    
    # Breakpoints might have been disabled or removed, so update the gutter
    local tEmptyString
@@ -307,7 +307,7 @@ command revSEUpdate pPrefsChanged
    
    if pPrefsChanged is not "false" then
       send "reapplyPreferences" to group "Editor" of of me
-      send "reapplyPreferences" to group "Variables" of me
+      send "reapplyPreferences" to sePane("Variables")
       seUpdateLeftBar
    end if
 end revSEUpdate
@@ -603,10 +603,10 @@ command revSEDisplayExecutionError pError, pObject
       exit revSEDisplayExecutionError
    end if
    
-   send "clearErrors" to group "Errors" of me
-   send "addError execution, pError, tObject" to group "Errors" of me
-   send "setCurrentTab errors" to group "Pane Tabs" of me
-   send "expandCurrentPane" to group "Panes" of me
+   send "clearErrors" to sePane("Errors")
+   send "addError execution, pError, tObject" to sePane("Errors")
+   send "setCurrentTab errors" to sePaneTabs()
+   send "expandCurrentPane" to sePanes()
 end revSEDisplayExecutionError
 
 # Parameters
@@ -744,7 +744,7 @@ end seGetDebugContext
 on seSetDebugContext pContext
    lock screen
    put pContext into sDebugContext
-   send "refreshCurrentPane" to group "Panes" of this card
+   send "refreshCurrentPane" to sePanes()
    unlock screen
 end seSetDebugContext
 
@@ -834,6 +834,40 @@ function seAvailablePanes
    return "Errors,Variables,Documentation,Breakpoints,Search Results"
 end seAvailablePanes
 
+# Docked layout: where this editor's bottom area is. Normally that is in the
+# editor itself. While the docked layout has the bottom area as a pane of its
+# own, it is there, and everything the editor has for it (errors, the tab to
+# show, a refresh) goes there instead. So nothing in the editor names the
+# "Panes" or "Pane Tabs" groups directly except the code that lays out, sets
+# up and closes its own copy; the rest asks these.
+private function sePanesOwner
+   # Only the docked editor uses the shared pane; a floating one has its own.
+   if revIDEDockIsOn() and revIDEDockIsDockedEditor(the short name of me) then
+      local tStack
+      put revIDEDockScriptPanesStack() into tStack
+      if tStack is not empty then
+         return the long id of stack tStack
+      end if
+   end if
+   return the long id of me
+end sePanesOwner
+
+function sePanesAreDocked
+   return sePanesOwner() is not the long id of me
+end sePanesAreDocked
+
+function sePanes
+   return the long id of group "Panes" of sePanesOwner()
+end sePanes
+
+function sePaneTabs
+   return the long id of group "Pane Tabs" of sePanesOwner()
+end sePaneTabs
+
+function sePane pName
+   return the long id of group pName of group "Panes" of sePanesOwner()
+end sePane
+
 # Returns
 #   A comma delimited list of the panes that are currently visible.
 function seVisiblePanes
@@ -851,7 +885,7 @@ end seVisiblePanes
 #  Updates the panes in response to something changing that might affect them.
 command sePanesUpdate
    local tPane
-   send "getCurrentTab" to group "Pane Tabs" of me
+   send "getCurrentTab" to sePaneTabs()
    put the result into tPane
    
    # OK-2008-12-10 : Bug 7512 - Always update the documentation prefs, this fixes the problem of the docs pane
@@ -873,14 +907,14 @@ command sePanesUpdate
          sePrefSet "documentation,lastLoadedAlternativeDocs", tToken
       end if
    end if
-   send "refreshCurrentPane" to group "Panes" of me
+   send "refreshCurrentPane" to sePanes()
    --   else
-   --      send "refreshCurrentPane" to group "Panes" of me
+   --      send "refreshCurrentPane" to sePanes()
    --   end if
 end sePanesUpdate
 
 command seRefreshCurrentPaneIfItsBreakpoints
-   send "refreshCurrentPaneIfItsBreakpoints" to group "Panes" of me
+   send "refreshCurrentPaneIfItsBreakpoints" to sePanes()
 end seRefreshCurrentPaneIfItsBreakpoints
 
 # Parameters
@@ -896,10 +930,10 @@ command sePaneShow pPane
    # so update the prefs to reflect this.
    if pPane is not among the items of seVisiblePanes() then
       sePrefSet "panes,visiblelist", seVisiblePanes() & comma & pPane
-      send "update" to group "Pane Tabs" of me
+      send "update" to sePaneTabs()
    end if
    
-   send "setCurrentTab pPane" to group "Pane Tabs" of me
+   send "setCurrentTab pPane" to sePaneTabs()
 end sePaneShow
 
 # Minimum height to attempt to keep the editor above. This is not a "hard" limit,
@@ -1595,28 +1629,47 @@ command seResizeCardBottom
    local tLeftSplit
    put the left of this card of me + sePrefGet("leftSplit") into tLeftSplit
    
-   # Don't let the panes unnecessarily obstruct the editor
-   if sePrefGet("paneHeight") > sePaneMaximumHeight() then
-      sePrefSet "paneHeight", sePaneMaximumHeight()
+   # Docked layout: the bottom area may be a pane of its own, shared by all
+   # the editors (see sePanes below). This editor's own is then hidden and
+   # takes no room.
+   local tPaneHeight, tResizerHeight, tOwnPanes
+   put not sePanesAreDocked() into tOwnPanes
+   if tOwnPanes then
+      # Don't let the panes unnecessarily obstruct the editor
+      if sePrefGet("paneHeight") > sePaneMaximumHeight() then
+         sePrefSet "paneHeight", sePaneMaximumHeight()
+      end if
+      put sePrefGet("paneHeight") into tPaneHeight
+      put the height of button "Resizer" of this card of me into tResizerHeight
+   else
+      put 0 into tPaneHeight
+      put 0 into tResizerHeight
+   end if
+   if the visible of group "Panes" of me is not tOwnPanes then
+      set the visible of group "Pane Tabs" of me to tOwnPanes
+      set the visible of group "Panes" of me to tOwnPanes
+      set the visible of button "Resizer" of me to tOwnPanes
    end if
    
-   set the rect of group "Editor" of me to tLeftSplit + the width of button "Left Resizer" of me, the bottom of group "Script Tabs" of me, tCardWidth, tCardBottom - sePrefGet("paneHeight") - the height of button "Resizer" of this card of me
-   set the topLeft of group "Pane Tabs" of me to tCardLeft, tCardBottom - sePrefGet("paneHeight")
-   set the bottom of button "Resizer" of me to tCardBottom - sePrefGet("paneHeight")
+   set the rect of group "Editor" of me to tLeftSplit + the width of button "Left Resizer" of me, the bottom of group "Script Tabs" of me, tCardWidth, tCardBottom - tPaneHeight - tResizerHeight
    set the height of button "Left Resizer" of me to the the height of group "Editor" of me
    set the topRight of button "Left Resizer" of me to the topLeft of group "Editor" of me
    
    # Because a group cannot have a width of zero, if tLeftSplit is 0, we move the group offscreen
    if tLeftSplit is 0 then
-      set the rect of group "Left Bar" of me to tCardLeft - 1, the top of group "Script Tabs" of me, tLeftSplit, tCardBottom - sePrefGet("paneHeight") - the height of button "Resizer" of this card of me
+      set the rect of group "Left Bar" of me to tCardLeft - 1, the top of group "Script Tabs" of me, tLeftSplit, tCardBottom - tPaneHeight - tResizerHeight
    else
-      set the rect of group "Left Bar" of me to tCardLeft, the top of group "Script Tabs" of me, tLeftSplit, tCardBottom - sePrefGet("paneHeight") - the height of button "Resizer" of this card of me
+      set the rect of group "Left Bar" of me to tCardLeft, the top of group "Script Tabs" of me, tLeftSplit, tCardBottom - tPaneHeight - tResizerHeight
    end if
    
-   set the rect of group "Panes" of me to tCardLeft, the bottom of group "Pane Tabs" of me, tCardWidth, tCardBottom
-   send "resize" to group "Panes" of me
+   if tOwnPanes then
+      set the topLeft of group "Pane Tabs" of me to tCardLeft, tCardBottom - tPaneHeight
+      set the bottom of button "Resizer" of me to tCardBottom - tPaneHeight
+      set the rect of group "Panes" of me to tCardLeft, the bottom of group "Pane Tabs" of me, tCardWidth, tCardBottom
+      send "resize" to group "Panes" of me
+      send "resize" to group "Pane Tabs" of me
+   end if
    send "resize" to group "Editor" of me
-   send "resize" to group "Pane Tabs" of me
    send "resize" to group "Left Bar" of me
 end seResizeCardBottom
 
@@ -1636,7 +1689,7 @@ private command applyScript pObject, pIgnoreErrors, @rCompilationErrors
    put the result into tCompilationResult
    
    # Clear any old errors
-   send "clearErrors" to group "Errors" of me
+   send "clearErrors" to sePane("Errors")
    
    # MW-2011-03-11: After moving S/E scripts into behaviors, we have a problem - it makes it too easy
    #   to break everything. Thus in the case the script is in an object which has 'revNewScriptEditor' in its
@@ -1664,9 +1717,9 @@ private command applyScript pObject, pIgnoreErrors, @rCompilationErrors
          set the script of pObject to tScript
       catch tExecutionError
          if not pIgnoreErrors then
-            send "addError execution, tExecutionError, pObject" to group "Errors" of me
+            send "addError execution, tExecutionError, pObject" to sePane("Errors")
             if sePrefGet("showerrors") then
-               send "expandCurrentPane" to group "Panes" of me
+               send "expandCurrentPane" to sePanes()
             end if
          end if
       end try
@@ -1698,7 +1751,7 @@ private command applyScript pObject, pIgnoreErrors, @rCompilationErrors
       # Only show the errors pane if an error occurred, if the user is looking at another pane, it 
       # would be annoying to switch to the errors pane just to display "no errors ocurred".
       if not pIgnoreErrors then
-         send "setCurrentTab Errors" to group "Pane Tabs" of me
+         send "setCurrentTab Errors" to sePaneTabs()
       end if
    end if
    
@@ -1710,7 +1763,7 @@ end applyScript
 # Applies the script of the specified object, ignoring compilation errors if pIgnoreErrors is true.
 private command compileScript pObject, pIgnoreErrors
    # Clear errors from previous compilation
-   send "clearErrors" to group "Errors" of me
+   send "clearErrors" to sePane("Errors")
    
    local tIgnoreErrors
    if pIgnoreErrors is not "true" then
@@ -1724,13 +1777,13 @@ private command compileScript pObject, pIgnoreErrors
    
    # Until the parser is modified to produce multiple errors, we have to just take the topmost.
    if tCompilationResult is not empty then
-      send "addError compilation, line 1 of tCompilationResult, pObject" to group "Errors" of me
+      send "addError compilation, line 1 of tCompilationResult, pObject" to sePane("Errors")
       send "setCompilationErrors line 1 of tCompilationResult, pObject" to group "Editor" of me
       
       # If there were errors and the errors pane is folded down, expand it to make the errors clear.
       # Don't do this is there weren't any as the "no error occurred" message is less important.
       if sePrefGet("showerrors") then
-         send "expandCurrentPane" to group "Panes" of me
+         send "expandCurrentPane" to sePanes()
       end if
    else
       send "setCompilationErrors empty, pObject" to group "Editor" of me
@@ -2668,10 +2721,10 @@ on resumeStack
    
    # OK-2008-08-20 : Bug 6966 - Update the variable watcher in case the user has create new global variables while the script editor was suspended.
    local tCurrentPane
-   send "getCurrentTab" to group "Pane Tabs" of me
+   send "getCurrentTab" to sePaneTabs()
    put the result into tCurrentPane
    if tCurrentPane is "Variables" then
-      send "update" to group "Variables" of me
+      send "update" to sePane("Variables")
    end if
 end resumeStack
 
@@ -2931,7 +2984,7 @@ on arrowKey pKey
    end if
    
    local tCurrentPane
-   send "getCurrentTab" to group "Pane Tabs" of me
+   send "getCurrentTab" to sePaneTabs()
    put the result into tCurrentPane
    
    if tCurrentPane is not "variables" then
@@ -2939,9 +2992,9 @@ on arrowKey pKey
    end if
    
    if pKey is "up" then
-      send "hiliteMoveUp" to group "Variables" of me
+      send "hiliteMoveUp" to sePane("Variables")
    else if pKey is "down" then
-      send "hiliteMoveDown" to group "Variables" of me
+      send "hiliteMoveDown" to sePane("Variables")
    end if
    
    pass arrowKey

@@ -794,11 +794,11 @@ command scriptCompile pObject
       put "applied" into tState
    end if
    
-   send "clearErrors" to group "Errors" of the owner of me
+   send "clearErrors" to sePane("Errors")
    if tResult is empty then
       setCompilationErrors empty, pObject
    else
-      send "addError compilation, line 1 of tResult, pObject" to group "Errors" of the owner of me
+      send "addError compilation, line 1 of tResult, pObject" to sePane("Errors")
       setCompilationErrors line 1 of tResult, pObject
       put "error" into tState
    end if
@@ -2278,7 +2278,7 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
          findDispatchCallback pCallback, pCallbackTarget, "Search results found:" && tFoundCount && "with" && round(tObjectCount / tTotalObjects * 100) & "% complete"
          if the result is "cancel" then
             sePrefSet "editor,lastsearchresults", tFormattedResults & tGlobalResults
-            send "setCurrentTab Search Results" to group "Pane Tabs" of seStackId() in 0
+            send "setCurrentTab Search Results" to sePaneTabs() in 0
             exit showAllFindResults
          end if
       end if
@@ -2299,8 +2299,8 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
       end if
    end repeat
    
-   send "expandCurrentPane" to group "Panes" of seStackId()
-   send "refreshCurrentPane" to group "Panes" of seStackId()
+   send "expandCurrentPane" to sePanes()
+   send "refreshCurrentPane" to sePanes()
    
    local tNewMainstacks
    put ideMainStacks() into tNewMainstacks
@@ -2310,7 +2310,7 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
    end if
    
    sePrefSet "editor,lastsearchresults", tFormattedResults & tGlobalResults
-   send "setCurrentTab Search Results" to group "Pane Tabs" of seStackId() in 0
+   send "setCurrentTab Search Results" to sePaneTabs() in 0
    
    repeat for each line tStack in tNewMainstacks
       if tStack is not among the lines of tOldMainstacks then

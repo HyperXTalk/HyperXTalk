@@ -2181,6 +2181,9 @@ private function revMenubarViewMenu pContext
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
    put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & cr after tView
    put "!i:rectangle.split.3x1 " before line -1 of tView
+   if revIDEDockIsOn() then
+      put toggleMenuItem("Dock Script Editor", revIDEDockScriptEditorIsOn()) & return after tView
+   end if
    put "-" & return after tView
    put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & cr after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
@@ -3420,6 +3423,9 @@ on revMenubarViewMenuPick pWhich
          break
       case "Docked Layout"
          revIDEDockToggle
+         break
+      case "Dock Script Editor"
+         revIDEDockToggleScriptEditor
          break
    end switch
 end revMenubarViewMenuPick

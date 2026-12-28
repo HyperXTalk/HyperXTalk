@@ -2216,9 +2216,12 @@ on revSEDelayTogglePalettes pShow
       # Editor, so they always make way for it, as if both of these
       # preferences were ticked. Everything else, a detached pane included,
       # is an ordinary palette and follows the preferences.
-      local tHidePalettes, tDocked
+      # A docked Script Editor is one of the panes: while it is showing
+      # they stay, whatever the preferences say, and are laid out round it.
+      local tHidePalettes, tDocked, tEditorDocked
       put revIDEGetPreference ("cSEHidePalettes") is true into tHidePalettes
-      put revIDEDockIsOn() into tDocked
+      put revIDEDockScriptEditorIsShowing() into tEditorDocked
+      put (revIDEDockIsOn() and not tEditorDocked) into tDocked
       if tHidePalettes or tDocked then
          local tOpenStacks
          put the openStacks into tOpenStacks
@@ -2233,6 +2236,11 @@ on revSEDelayTogglePalettes pShow
             
             if not tHidePalettes then
                if not (revIDEDockManages(tStackName) or tStackName begins with "revIDEDockDivider") then
+                  next repeat
+               end if
+            end if
+            if tEditorDocked then
+               if revIDEDockManages(tStackName) or tStackName begins with "revIDEDockDivider" then
                   next repeat
                end if
             end if
@@ -2254,9 +2262,16 @@ on revSEDelayTogglePalettes pShow
          end repeat
       end if
       -- must be after the others
-      if the mode of stack "Message Box" is not 0 and (revIDEGetPreference("cSEHideMessageBox") or (tDocked and revIDEDockManages("Message Box"))) then
+      if tEditorDocked and revIDEDockManages("Message Box") then
+         # It shares the bottom of the screen with the editor.
+      else if the mode of stack "Message Box" is not 0 and (revIDEGetPreference("cSEHideMessageBox") or (tDocked and revIDEDockManages("Message Box"))) then
          hide stack "Message Box"
          put empty into sHiddenPalettes["Message Box"]
+      end if
+      if tEditorDocked then
+         # Not from here: messages are locked, and the layout may have
+         # an inspector to open.
+         send "revIDEDockEnsurePanes" to stack "revIDEDockLibrary" in 0 milliseconds
       end if
    end if
    
