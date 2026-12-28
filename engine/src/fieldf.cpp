@@ -1825,7 +1825,8 @@ void MCField::endselection()
 				lastparagraph -> setselectionindex(0, 0, False, False);
 			}
 		}
-		if (MCscreen -> hasfeature(PLATFORM_FEATURE_TRANSIENT_SELECTION))
+		// A password field keeps its text off the transient selection too.
+		if (MCscreen -> hasfeature(PLATFORM_FEATURE_TRANSIENT_SELECTION) && !m_password_field)
 		{
             // Grab the currently selected text so we can place it on the OS'
             // transient-selection clipboard.

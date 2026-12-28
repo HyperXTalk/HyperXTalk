@@ -82,6 +82,7 @@ hiliteBorder	Hilite border	Icons	com.livecode.pi.boolean	true	false
 hiliteColor	Text hilite color	Colors	com.livecode.pi.color	true	false	Hilite fill		
 hiliteIcon	Hilite icon	Icons	com.livecode.pi.imageid	true	false		0	
 hilitePattern	Text hilite pattern	Colors	com.livecode.pi.pattern	true	false	Hilite fill		
+hintText	Hint text	Basic	com.livecode.pi.string	true	false							
 hotspot	Hotspot	Basic	com.livecode.pi.point	true	false			
 hotspots	Hotspots	Quicktime	com.livecode.pi.string	true	true			
 hoverIcon	Hover icon	Icons	com.livecode.pi.imageid	true	false		0	
@@ -93,6 +94,12 @@ id	ID	Basic	com.livecode.pi.imageID	true	false
 ink	Ink	Colors	com.livecode.pi.enum	true	false		srcCopy	blendClear,blendSrc,blendDst,blendSrcOver,blendDstOver,blendSrcIn,blendDstIn,blendSrcOut,blendDstOut,blendSrcAtop,blendDstAtop,blendXor,blendPlus,blendMultiply,blendScreen,blendOverlay,blendDarken,blendLighten,blendDodge,blendBurn,blendHardLight,blendSoftLight,blendDifference,blendExclusion,srcCopy
 innerGlow	Inner glow	Effects	com.livecode.pi.graphicEffect	true	false			popup:effectColor,effectBlendMode,effectFilter,effectSize,effectSpread
 innerShadow	Inner shadow	Effects	com.livecode.pi.graphicEffect	true	false			popup:effectColor,effectBlendMode,effectFilter,effectSize,effectSpread,effectDistance,effectAngle
+inputMax	Maximum	Basic	com.livecode.pi.string	true	false							
+inputMin	Minimum	Basic	com.livecode.pi.string	true	false							
+inputPattern	Pattern (regex)	Basic	com.livecode.pi.string	true	false							
+inputRequired	Required	Basic	com.livecode.pi.boolean	true	false		false					
+inputStep	Step	Basic	com.livecode.pi.string	true	false							
+inputType:revIDEGetFieldInputType	Input type	Basic	com.livecode.pi.enum	true	false		text	text,email,url,tel,number,date				
 kind	Kind	Basic	com.livecode.pi.string	true	true		no_default
 label	Label	Basic	com.livecode.pi.text	true	false			
 layer	Layer	Position	com.livecode.pi.integer	true	false		no_default			1		1
@@ -138,6 +145,8 @@ outerGlow	Outer glow	Effects	com.livecode.pi.graphicEffect	true	false			popup:ef
 pageInc	Scroll distance on bar click	Basic	com.livecode.pi.number	true	false		8192	
 palindromeFrames	Repeat in reverse	Basic	com.livecode.pi.boolean	true	false			
 pan	Pan	Quicktime	com.livecode.pi.number	true	false			
+passwordField	Password field	Basic	com.livecode.pi.boolean	true	false		false					
+passwordToggle	Show/hide button	Basic	com.livecode.pi.boolean	true	false		false					
 playLoudness	Volume	Basic	com.livecode.pi.integer	true	false					0	100	1			
 playRate	Speed	Basic	com.livecode.pi.integer	true	false			
 playSelection	Play selection only	Basic	com.livecode.pi.boolean	true	false			

@@ -598,6 +598,10 @@ static OSErr preDispatchAppleEvent(const AppleEvent *p_event, AppleEvent *p_repl
 
 - (void)applicationDidBecomeActive:(NSNotification *)notification
 {
+    // HXT: [[ Bug 757 ]] Bring our windows and the backdrop forward however we were
+    //   activated (content click, title bar click, Dock or Cmd+Tab).
+    MCMacPlatformScheduleSyncBackdrop(true);
+
 	MCPlatformCallbackSendApplicationResume();
 }
 
@@ -1700,16 +1704,31 @@ void MCMacPlatformSyncBackdrop(void)
         if ([t_extra_set containsObject: t_window])
             continue;
 
+        // HXT: [[ Bug 757 ]] Only stack windows at the backdrop's own level.
+        // Palettes, dialogs etc. float above it anyway, and a palette is usually
+        // the front-most window, so using one as the anchor for the windows below
+        // does not lift them above other applications' windows.
+        if ([t_window level] != NSNormalWindowLevel)
+            continue;
+
+        // HXT: [[ Bug 757 ]] The rest are placed relative to the first window, so
+        // when we are the active app make sure that one is in front of other
+        // applications' windows - otherwise the whole pile stays behind them.
         if (t_window_above_id != -1)
             [t_window orderWindow: NSWindowBelow relativeTo: t_window_above_id];
+        else if ([NSApp isActive])
+            [t_window orderFront: nil];
 
         t_window_above_id = [t_window_id longValue];
     }
 
-    // Place the backdrop below the lowest own-app window, or send it to the
-    // back entirely if no own windows are currently on screen.
+    // Place the backdrop below the lowest own-app window. If there are none at
+    // its level, bring it forward if we are the active app (it still sits below
+    // any palettes), otherwise send it to the back.
     if (t_window_above_id != -1)
         [t_backdrop orderWindow: NSWindowBelow relativeTo: t_window_above_id];
+    else if ([NSApp isActive])
+        [t_backdrop orderFront: nil];
     else
         [t_backdrop orderBack: nil];
 
@@ -1748,6 +1767,7 @@ void MCMacPlatformSyncBackdrop(void)
             if (t_window == t_extra) continue;      // self
             if (t_window == t_backdrop) continue;   // primary backdrop
             if ([t_extra_set containsObject: t_window]) continue; // other extra backdrops
+            if ([t_window level] != NSNormalWindowLevel) continue; // palettes etc.
 
             NSRect t_intersection = NSIntersectionRect([t_window frame], t_extra_frame);
             if (t_intersection.size.width > 0 && t_intersection.size.height > 0)
@@ -1761,6 +1781,46 @@ void MCMacPlatformSyncBackdrop(void)
     }
 
     [CATransaction commit];
+}
+
+static bool s_backdrop_sync_pending = false;
+static bool s_backdrop_activation_pending = false;
+
+static void MCMacPlatformSyncBackdropCallback(void *p_context)
+{
+    s_backdrop_sync_pending = false;
+
+    // If we are not active yet then leave the window order alone -
+    // applicationDidBecomeActive: schedules another sync when we are.
+    if (![NSApp isActive])
+        return;
+
+    // HXT: [[ Bug 757 ]] If we have just been activated, the window that was
+    // clicked is the key window - make sure it ends up on top of the pile.
+    if (s_backdrop_activation_pending)
+    {
+        s_backdrop_activation_pending = false;
+
+        NSWindow *t_key;
+        t_key = [NSApp keyWindow];
+        if (s_backdrop_window != nil && t_key != nil &&
+            [t_key level] == NSNormalWindowLevel)
+            [t_key orderFront: nil];
+    }
+
+    MCMacPlatformSyncBackdrop();
+}
+
+void MCMacPlatformScheduleSyncBackdrop(bool p_activated)
+{
+    if (s_backdrop_window != nil && p_activated)
+        s_backdrop_activation_pending = true;
+
+    if (s_backdrop_window == nil || s_backdrop_sync_pending)
+        return;
+
+    s_backdrop_sync_pending = true;
+    MCMacPlatformScheduleCallback(MCMacPlatformSyncBackdropCallback, nil);
 }
 
 void MCPlatformConfigureExtraBackdropWindows(MCPlatformWindowRef *p_windows, uint32_t p_count)
