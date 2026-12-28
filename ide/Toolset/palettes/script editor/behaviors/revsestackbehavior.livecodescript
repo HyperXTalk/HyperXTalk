@@ -846,7 +846,9 @@ private function sePanesOwner
       local tStack
       put revIDEDockScriptPanesStack() into tStack
       if tStack is not empty then
-         return the long id of stack tStack
+         # By card: the stack also has a "Templates" card, and is on it
+         # until it is first shown (never, if the user has hidden the panes).
+         return the long id of card "Main" of stack tStack
       end if
    end if
    return the long id of me
@@ -1601,6 +1603,7 @@ command actionResizeStack pInitializing
    send "resize" to group "Menubar" of me
    send "resize" to group "Toolbar" of me
    send "resize" to group "Script Tabs" of me
+   seDockButtonUpdate
    
    # OK-2010-02-12: Bug 8088 - Make the script editor position its controls correctly on startup,
    # the engine doesn't appear to allow controls to be set to the bottom of the card at this point, so
@@ -1612,6 +1615,63 @@ command actionResizeStack pInitializing
       seResizeCardBottom
    end if
 end actionResizeStack
+
+# Docked layout: like the other panes, the editor has a button that detaches
+# it from the layout or docks it again, at the right of its toolbar. It is
+# there only while the docked layout is on.
+command seDockButtonUpdate
+   local tWanted, tDocked, tError
+   try
+      put revIDEDockIsOn() into tWanted
+      put revIDEDockIsDockedEditor(the short name of me) into tDocked
+   catch tError
+      # The dock library is not loaded (yet).
+      put false into tWanted
+   end try
+   local tMode
+   revSEGetMode
+   put the result into tMode
+   if not sePrefGet(tMode & "showToolbars") then put false into tWanted
+   
+   if not tWanted then
+      if there is a widget "revDockDetach" of me then
+         hide widget "revDockDetach" of me
+      end if
+      exit seDockButtonUpdate
+   end if
+   
+   lock screen
+   lock messages
+   if there is not a widget "revDockDetach" of me then
+      local tWasDefault
+      put the defaultStack into tWasDefault
+      set the defaultStack to the short name of me
+      create widget "revDockDetach" as "com.livecode.widget.svgpath"
+      set the defaultStack to tWasDefault
+      set the script of widget "revDockDetach" of me to \
+            "on mouseUp" & return & \
+            "   revIDEDockToggleScriptEditor the short name of this stack" & return & \
+            "end mouseUp" & return
+   end if
+   if tDocked then
+      set the iconPresetName of widget "revDockDetach" of me to "external link"
+      set the toolTip of widget "revDockDetach" of me to "Detach from the panels"
+   else
+      set the iconPresetName of widget "revDockDetach" of me to "columns"
+      set the toolTip of widget "revDockDetach" of me to "Dock with the other panels"
+   end if
+   if seIsDarkAppearance() then
+      set the foregroundColor of widget "revDockDetach" of me to "215,215,215"
+   else
+      set the foregroundColor of widget "revDockDetach" of me to "70,70,70"
+   end if
+   local tTop
+   put the top of group "Toolbar" of me + (the height of group "Toolbar" of me - 16) div 2 into tTop
+   set the rect of widget "revDockDetach" of me to the width of me - 26, tTop, the width of me - 10, tTop + 16
+   show widget "revDockDetach" of me
+   unlock messages
+   unlock screen
+end seDockButtonUpdate
 
 command seResizeCardBottom
    # OK-2009-02-05 : Bug 7681 - It seems that under certain circumstances the card rect is not updated

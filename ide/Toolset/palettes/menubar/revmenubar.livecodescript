@@ -991,8 +991,9 @@ on updateButtonState
    updateButtonHilite "Message Box-DM", false
    updateButtonHilite "Inspector", false
    updateButtonHilite "Inspector-DM", false
-   updateButtonHilite "Code", false
-   updateButtonHilite "Code-DM", false
+   # (On while a docked Script Editor has the middle of the screen.)
+   updateButtonHilite "Code", revIDEDockScriptEditorIsShowing()
+   updateButtonHilite "Code-DM", revIDEDockScriptEditorIsShowing()
    //   updateButtonHilite "Test", false
    //   updateButtonHilite "Sample Stacks", false
    //   updateButtonHilite "Tutorials", false
@@ -1014,9 +1015,9 @@ on updateButtonState
    local tCanInspect
    put tControlSelected or tUserStack or gRevDevelopment into tCanInspect
    
-   setToolbarButtonState "Code", tSelObj is not EMPTY
+   setToolbarButtonState "Code", tSelObj is not EMPTY or revIDEDockScriptEditorIsShowing()
    setToolbarButtonState "Inspector", tSelObj is not EMPTY
-   setToolbarButtonState "Code-DM", tSelObj is not EMPTY
+   setToolbarButtonState "Code-DM", tSelObj is not EMPTY or revIDEDockScriptEditorIsShowing()
    setToolbarButtonState "Inspector-DM", tSelObj is not EMPTY
    
    # Deal with enabled/disabled of test
@@ -1275,7 +1276,10 @@ on revMenubarMenuButtonClicked pWhich
          end if
          break
       case "Code"
-         if (the selectedObject) is empty then
+         if revIDEDockScriptEditorIsShowing() then
+            # Docked Script Editor: back to the stack being worked on.
+            revIDEDockToggleMiddle
+         else if (the selectedObject) is empty then
             revIDEActionEditScriptOfStack
          else
             revIDEActionEditScriptOfObjects
@@ -2181,9 +2185,6 @@ private function revMenubarViewMenu pContext
    put "!i:slider.horizontal.below.square.and.square.filled " before line -1 of tView  -- added RK 7.4.26
    put toggleMenuItem("Docked Layout", revIDEDockIsOn()) & cr after tView
    put "!i:rectangle.split.3x1 " before line -1 of tView
-   if revIDEDockIsOn() then
-      put toggleMenuItem("Dock Script Editor", revIDEDockScriptEditorIsOn()) & return after tView
-   end if
    put "-" & return after tView
    put toggleMenuItem("Rulers", the mode of stack "revRulersH" is not 0) & cr after tView
    put "!i:ruler " before line -1 of tView  -- added RK 7.4.26
@@ -3423,9 +3424,6 @@ on revMenubarViewMenuPick pWhich
          break
       case "Docked Layout"
          revIDEDockToggle
-         break
-      case "Dock Script Editor"
-         revIDEDockToggleScriptEditor
          break
    end switch
 end revMenubarViewMenuPick

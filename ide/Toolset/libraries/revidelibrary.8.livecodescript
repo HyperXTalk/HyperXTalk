@@ -4249,21 +4249,6 @@ on revIDEEditScriptOfObjects pObjectList
    end repeat
 end revIDEEditScriptOfObjects
 
-# The editor window a script that is in no editor yet opens in as a tab.
-# Docked layout: the docked editor if it is what the middle of the screen is
-# showing; otherwise a floating one, never the docked one.
-private function __editorForNewTab
-   local tDocked
-   put revIDEDockCurrentEditor() into tDocked
-   if tDocked is empty then return revTopMostScriptEditor()
-   if revIDEDockScriptEditorIsShowing() then return the long id of stack tDocked
-   local tEditor
-   repeat for each line tEditor in revListScriptEditors()
-      if the short name of tEditor is not tDocked then return tEditor
-   end repeat
-   return empty
-end __editorForNewTab
-
 on revIDEEditScriptOfObject pObject
    # Don't try and edit the script of non-existent objects 
    if not exists(pObject) then
@@ -4289,17 +4274,20 @@ on revIDEEditScriptOfObject pObject
       end try
    end repeat
 
+   # Docked layout, with the Script Editor docked: every script opens in
+   # the docked editor, which is shown.
+   if revIDEDockScriptEditorIsOn() then
+      revIDEDockEditScript tObject
+      if the result is true then
+         exit revIDEEditScriptOfObject
+      end if
+   end if
+
    # Search for existing editor first.
    local tExistingEditor
    put revScriptEditor(tObject) into tExistingEditor
    if tExistingEditor is not empty then
       dispatch "revSESetCurrentObject" to stack tExistingEditor with tObject
-      if revIDEDockIsDockedEditor(tExistingEditor) then
-         # Docked layout: it is in the docked editor, which may be hidden
-         # behind the stack.
-         revIDEDockShowScriptEditor
-         exit revIDEEditScriptOfObject
-      end if
       toplevel stack tExistingEditor
       exit revIDEEditScriptOfObject
    end if
@@ -4323,7 +4311,7 @@ on revIDEEditScriptOfObject pObject
 
    if tUseTabs then
       local tEditor
-      put __editorForNewTab() into tEditor
+      put revTopMostScriptEditor() into tEditor
 
       # Do not allow a script editor to edit its own objects, force a new window
       # this makes debugging the script editor easier.

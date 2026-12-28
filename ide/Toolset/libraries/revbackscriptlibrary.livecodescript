@@ -1604,6 +1604,12 @@ function revScriptEditorMain
 end revScriptEditorMain
    
 command revGoScriptEditor pEditor, pPosition
+   # Docked layout: the docked editor is brought back by the layout, which
+   # places it, rather than as a window of its own.
+   if revIDEDockIsDockedEditor(the short name of pEditor) then
+      revIDEDockShowScriptEditor
+      exit revGoScriptEditor
+   end if
    lock screen
    lock messages
    toplevel pEditor
