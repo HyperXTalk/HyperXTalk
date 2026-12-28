@@ -23,21 +23,17 @@ if there is a stack "revTools" and not revIDEStackIsBundled("revTools") then
    exit to top
 end if
 
-Example:
--- An object on the stack can be given instead
-if revIDEStackIsBundled(the long id of the target) then pass mouseUp
-
 Parameters:
 stack (string):
-The short name of a stack, the long id of a stack, or the long id of
-any object on a stack.
+The short name or the long id of a stack.
 
 Returns (boolean):
 The <revIDEStackIsBundled> <function> returns true if the
 <stack file> of the <stack> is inside the Toolset folder of the <IDE>.
 It returns false if the <stack> was loaded from anywhere else, if it has
 no <stack file> (a <stack> created by script and never saved), if it
-does not exist, or if the parameter is empty.
+does not exist, or if the parameter is empty or is not a reference to
+a <stack>.
 
 Description:
 Use the <revIDEStackIsBundled> <function> to tell a <stack> that is part
@@ -64,7 +60,7 @@ For a <substack>, the <stack file> is that of its <main stack>.
 > the <development environment>, and is not available in a standalone
 > application.
 
-References: function (control structure), exists (function),
+References: function (control structure),
 filename of stack (property), mainStack (property), name (property),
 effective (keyword), IDE (glossary), development environment (glossary),
 plugin (glossary), palette (glossary), stack file (glossary),

@@ -5453,8 +5453,7 @@ end revIDEStackNameIsIDEStack
 /**
 Determines whether a stack is one that comes with the IDE
 
-pStack: The short name or the long id of the stack, or the long id of an
-object on it.
+pStack: The short name or the long id of the stack.
 Returns (boolean):
 
 Description:
@@ -5478,17 +5477,8 @@ revIDESpecialFolderPath (function)
 function revIDEStackIsBundled pStack
    local tFile
    if pStack is empty then return false
-   # Two tests, because pStack can be given in two forms. A short name
-   # ("revTools") is only found by "there is a stack": exists() wants a
-   # whole object reference. The long id of a control is only found by
-   # exists(): it is not the name of a stack.
-   if there is a stack pStack then
-      put the effective filename of stack pStack into tFile
-   else if exists(pStack) then
-      put the effective filename of revIDEStackOfObject(pStack) into tFile
-   else
-      return false
-   end if
+   if there is not a stack pStack then return false
+   put the effective filename of stack pStack into tFile
    if tFile is empty then return false
    return tFile begins with (revIDESpecialFolderPath("Toolset") & "/")
 end revIDEStackIsBundled
