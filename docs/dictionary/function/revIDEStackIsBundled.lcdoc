@@ -1,0 +1,72 @@
+Name: revIDEStackIsBundled
+
+Type: function
+
+Syntax: revIDEStackIsBundled(<stack>)
+
+Summary:
+<return|Returns> true if a <stack> is one that comes with the <IDE>,
+going by where its <stack file> is and not by its name.
+
+Introduced: 0.9.18
+
+OS: mac, windows, linux
+
+Platforms: desktop
+
+Example:
+put revIDEStackIsBundled("revTools") into tIsTheIDEsOwn
+
+Example:
+-- Leave a palette alone if a plugin has replaced it
+if there is a stack "revTools" and not revIDEStackIsBundled("revTools") then
+   exit to top
+end if
+
+Example:
+-- An object on the stack can be given instead
+if revIDEStackIsBundled(the long id of the target) then pass mouseUp
+
+Parameters:
+stack (string):
+The short name of a stack, the long id of a stack, or the long id of
+any object on a stack.
+
+Returns (boolean):
+The <revIDEStackIsBundled> <function> returns true if the
+<stack file> of the <stack> is inside the Toolset folder of the <IDE>.
+It returns false if the <stack> was loaded from anywhere else, if it has
+no <stack file> (a <stack> created by script and never saved), if it
+does not exist, or if the parameter is empty.
+
+Description:
+Use the <revIDEStackIsBundled> <function> to tell a <stack> that is part
+of the <IDE> from a <stack> that has taken the name of one.
+
+The <IDE> finds its own windows by name: the Tools <palette>, for
+example, is always the <stack> named "revTools". A <plugin> that
+replaces one of these windows therefore has to give its own <stack>
+that name. A check that goes by the name alone cannot tell the two
+apart, and treats the replacement as if it were the window that comes
+with the <IDE>.
+
+The <revIDEStackIsBundled> <function> goes by the location of the
+<stack file> instead. Every <stack> that comes with the <IDE> is loaded
+from the Toolset folder of the <IDE>, and a replacement is loaded from
+somewhere else, such as the user's plugins folder. Use it before
+closing, hiding or moving a window of the <IDE> that the user may have
+replaced, so that the replacement is left as the user put it.
+
+For a <substack>, the <stack file> is that of its <main stack>.
+
+>*Note:* The <revIDEStackIsBundled> <function> is part of the <IDE>. It
+> is available to <plugin|plugins> and other <stack|stacks> running in
+> the <development environment>, and is not available in a standalone
+> application.
+
+References: function (control structure), exists (function),
+filename of stack (property), mainStack (property), name (property),
+effective (keyword), IDE (glossary), development environment (glossary),
+plugin (glossary), palette (glossary), stack file (glossary),
+main stack (glossary), substack (glossary), return (glossary),
+boolean (glossary), stack (object)
