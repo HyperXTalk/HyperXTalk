@@ -1475,7 +1475,7 @@ private command __closeToolsPalette
    put revIDEPaletteToStackName("tools") into tTools
    if there is not a stack tTools then exit __closeToolsPalette
    if the mode of stack tTools is 0 then exit __closeToolsPalette
-   if not __isOwnToolsPalette(tTools) then exit __closeToolsPalette
+   if not revIDEStackIsBundled(tTools) then exit __closeToolsPalette
    close stack tTools
 end __closeToolsPalette
 
@@ -1489,7 +1489,7 @@ private command __keepToolsPaletteReachable pMenuBar
    put revIDEPaletteToStackName("tools") into tTools
    if there is not a stack tTools then exit __keepToolsPaletteReachable
    if not __isShowing(tTools) or not __isShowing(pMenuBar) then exit __keepToolsPaletteReachable
-   if __isOwnToolsPalette(tTools) then exit __keepToolsPaletteReachable
+   if revIDEStackIsBundled(tTools) then exit __keepToolsPaletteReachable
 
    put the left of stack pMenuBar into tLeft
    put the right of stack pMenuBar into tRight
@@ -1512,14 +1512,6 @@ private command __keepToolsPaletteReachable pMenuBar
    __unlockMessages
 end __keepToolsPaletteReachable
 
-# True if the stack is the Tools palette that comes with the IDE, going by
-# where its file is, and not a stack that has taken its name.
-private function __isOwnToolsPalette pStack
-   local tFile
-   put the effective filename of stack pStack into tFile
-   return tFile is empty or tFile begins with (revIDESpecialFolderPath("Toolset") & "/")
-end __isOwnToolsPalette
-
 # The stack whose script holds the drawing and paint settings (colours, line
 # size, brush shape) and sets up the template graphic. That is the IDE's
 # Tools palette, open or not. If a plugin has replaced it, the palette's
@@ -1528,7 +1520,7 @@ end __isOwnToolsPalette
 private function __toolsScriptStack
    local tTools, tScript
    put revIDEPaletteToStackName("tools") into tTools
-   if there is a stack tTools and __isOwnToolsPalette(tTools) then return tTools
+   if there is a stack tTools and revIDEStackIsBundled(tTools) then return tTools
 
    if there is not a stack kToolsScriptStack then
       put URL ("binfile:" & revIDESpecialFolderPath("Toolset") & "/palettes/tools/revtools.livecodescript") into tScript

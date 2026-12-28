@@ -5450,6 +5450,39 @@ function revIDEStackNameIsIDEStack pStackName
    return revStackNameIsIDEStack(pStackName)
 end revIDEStackNameIsIDEStack
 
+/**
+Determines whether a stack is one that comes with the IDE
+
+pStack: The short name or the long id of the stack.
+Returns (boolean):
+
+Description:
+Use the <revIDEStackIsBundled> function to determine whether a stack is one
+of the IDE's own, according to where its file is: a stack is bundled if it
+was loaded from the IDE's Toolset folder.
+
+<revIDEStackNameIsIDEStack> goes by the name of the stack, so it cannot tell
+an IDE stack from a stack that has taken its name. A plugin that replaces an
+IDE palette has to do exactly that, since the names of the IDE's palettes
+are assumed all over the IDE. Use this function where the two must be told
+apart, for example before closing or repositioning a palette that the user
+may have replaced.
+
+A stack that does not exist, or that has no file (one created by script and
+never saved), is not bundled.
+
+References: revIDEStackNameIsIDEStack (function),
+revIDESpecialFolderPath (function)
+**/
+function revIDEStackIsBundled pStack
+   local tFile
+   if pStack is empty then return false
+   if there is not a stack pStack then return false
+   put the effective filename of stack pStack into tFile
+   if tFile is empty then return false
+   return tFile begins with (revIDESpecialFolderPath("Toolset") & "/")
+end revIDEStackIsBundled
+
 function revIDEItemiseArray pArray
    if (the keys of pArray) is empty then
       put "not an array"
