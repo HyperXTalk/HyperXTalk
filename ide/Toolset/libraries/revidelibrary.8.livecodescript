@@ -2501,10 +2501,12 @@ command revIDEApplyAlternateLanguagePaths pLanguages
             set the itemDelimiter to comma
             if tPath is empty then
                if tDefaults is not an array then
-                  local tOthers
+                  -- (a loop variable of its own: this is inside the loop
+                  -- over tLanguage)
+                  local tOthers, tOwnLanguage
                   put tPaths into tOthers
-                  repeat for each line tLanguage in revIDEAlternateLanguages()
-                     delete variable tOthers[tLanguage]
+                  repeat for each line tOwnLanguage in revIDEAlternateLanguages()
+                     delete variable tOthers[tOwnLanguage]
                   end repeat
                   do "set the alternateLanguagePaths to tOthers"
                   do "put the alternateLanguagePaths into tDefaults"
