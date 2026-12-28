@@ -1129,6 +1129,7 @@ void MCField::GetInputType(MCExecContext& ctxt, MCStringRef& r_string)
 void MCField::SetInputType(MCExecContext& ctxt, MCStringRef p_string)
 {
     MCValueAssign(m_input_type, p_string);
+    RecheckInputInvalid();
 }
 
 void MCField::GetInputRequired(MCExecContext& ctxt, bool& r_flag)
@@ -1139,6 +1140,7 @@ void MCField::GetInputRequired(MCExecContext& ctxt, bool& r_flag)
 void MCField::SetInputRequired(MCExecContext& ctxt, bool p_flag)
 {
     m_input_required = p_flag;
+    RecheckInputInvalid();
 }
 
 void MCField::GetInputMin(MCExecContext& ctxt, MCStringRef& r_string)
@@ -1149,6 +1151,7 @@ void MCField::GetInputMin(MCExecContext& ctxt, MCStringRef& r_string)
 void MCField::SetInputMin(MCExecContext& ctxt, MCStringRef p_string)
 {
     MCValueAssign(m_input_min, p_string);
+    RecheckInputInvalid();
 }
 
 void MCField::GetInputMax(MCExecContext& ctxt, MCStringRef& r_string)
@@ -1159,6 +1162,7 @@ void MCField::GetInputMax(MCExecContext& ctxt, MCStringRef& r_string)
 void MCField::SetInputMax(MCExecContext& ctxt, MCStringRef p_string)
 {
     MCValueAssign(m_input_max, p_string);
+    RecheckInputInvalid();
 }
 
 void MCField::GetInputStep(MCExecContext& ctxt, MCStringRef& r_string)
@@ -1169,6 +1173,7 @@ void MCField::GetInputStep(MCExecContext& ctxt, MCStringRef& r_string)
 void MCField::SetInputStep(MCExecContext& ctxt, MCStringRef p_string)
 {
     MCValueAssign(m_input_step, p_string);
+    RecheckInputInvalid();
 }
 
 void MCField::GetInputPattern(MCExecContext& ctxt, MCStringRef& r_string)
@@ -1179,6 +1184,7 @@ void MCField::GetInputPattern(MCExecContext& ctxt, MCStringRef& r_string)
 void MCField::SetInputPattern(MCExecContext& ctxt, MCStringRef p_string)
 {
     MCValueAssign(m_input_pattern, p_string);
+    RecheckInputInvalid();
 }
 
 // Run a full-match regex test against p_text using a C-string pattern.
@@ -1197,6 +1203,26 @@ static bool s_regex_match(MCStringRef p_text, const char *p_pattern)
         return false;
     return MCR_exec(t_re, p_text,
                     MCRangeMake(0, MCStringGetLength(p_text))) != 0;
+}
+
+void MCField::SetInputInvalid(bool p_invalid)
+{
+    if (m_input_invalid == p_invalid)
+        return;
+    m_input_invalid = p_invalid;
+    if (opened)
+        layer_redrawall();
+}
+
+void MCField::RecheckInputInvalid()
+{
+    if (!m_input_invalid)
+        return;
+    MCStringRef t_error = ValidateInput();
+    if (t_error != nullptr)
+        MCValueRelease(t_error);
+    else
+        SetInputInvalid(false);
 }
 
 // Validate the current field content against the active input constraints.

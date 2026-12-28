@@ -28,6 +28,15 @@ nonContiguousHilites							false
 toggleHilites							false					
 firstIndent							0					
 dontSearch							false					
+hintText												
+passwordField												
+passwordToggle												
+inputType:revIDEGetFieldInputType												
+inputRequired												
+inputPattern												
+inputMin												
+inputMax												
+inputStep												
 layerMode												
 behavior												
 basicTableObject							false					

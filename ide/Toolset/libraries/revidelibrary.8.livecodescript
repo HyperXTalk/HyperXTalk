@@ -7233,6 +7233,15 @@ on revIDESetTableProperty pObject, pProperty, pValue
    end switch
 end revIDESetTableProperty
 
+# The inputType of a field is empty until it is set, which the engine
+# treats as "text"; the inspector's menu shows it as that.
+function revIDEGetFieldInputType pObject, pProperty
+   local tType
+   put the inputType of pObject into tType
+   if tType is empty then return "text"
+   return tType
+end revIDEGetFieldInputType
+
 function revIDEGetTableProperty pObject, pProperty
    switch pProperty
       case "basicTableObject"

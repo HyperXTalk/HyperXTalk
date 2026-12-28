@@ -285,6 +285,7 @@ MCField::MCField()
     m_input_step = MCValueRetain(kMCEmptyString);
     m_input_pattern = MCValueRetain(kMCEmptyString);
     m_input_required = false;
+    m_input_invalid = false;
 
     // MM-2014-08-11: [[ Bug 13149 ]] Used to flag if a recompute is required during the next draw.
     m_recompute = false;
@@ -393,6 +394,7 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
     MCValueRetain(fref.m_input_step);   m_input_step    = fref.m_input_step;
     MCValueRetain(fref.m_input_pattern);m_input_pattern = fref.m_input_pattern;
     m_input_required = fref.m_input_required;
+    m_input_invalid = false;
 	state &= ~CS_KFOCUSED;
 
     // MM-2014-08-11: [[ Bug 13149 ]] Used to flag if a recompute is required during the next draw.
@@ -739,6 +741,7 @@ void MCField::kunfocus()
 					// If validation fails, send fieldValidationFailed instead
 					// and leave the field focused so the user can correct it.
 					MCStringRef t_error = MCField::ValidateInput();
+					SetInputInvalid(t_error != nullptr);
 					if (t_error != nullptr)
 					{
 						message_with_valueref_args(MCM_field_validation_failed,
@@ -1087,6 +1090,11 @@ void MCField::mdrag(void)
     // If there is nothing to drag, there are no contents to put on the drag
     // board.
 	if (!getstate(CS_SOURCE_TEXT))
+		return;
+
+    // A password field never gives out its text: with nothing on the drag
+    // board no drag starts.
+	if (m_password_field)
 		return;
 
     // Serialise the current selection and place it on the drag board.
@@ -2356,6 +2364,10 @@ void MCField::textchanged(void)
 	message(MCM_text_changed);
 	setstate(False, CS_IN_TEXTCHANGED);
 
+    // A field outlined for a failed input check loses the outline as soon
+    // as the text passes.
+    RecheckInputInvalid();
+
     if (m_spell_check)
         updateSpellingErrors();
 }
@@ -2708,6 +2720,19 @@ void MCField::draw(MCDC *dc, const MCRectangle& p_dirty, bool p_isolated, bool p
 	        !(MCcurtheme && MCcurtheme->getthemeid() == LF_NATIVEGTK) )
 		drawfocus(dc, p_dirty);
 
+	// A field that failed its input check is outlined until its text passes.
+	if (m_input_invalid)
+	{
+		MCColor t_invalid_color = {0xE5E5, 0x3939, 0x3535};
+		uint2 t_linesize, t_linestyle, t_capstyle, t_joinstyle;
+		dc->getlineatts(t_linesize, t_linestyle, t_capstyle, t_joinstyle);
+		dc->setforeground(t_invalid_color);
+		dc->setfillstyle(FillSolid, nil, 0, 0);
+		dc->setlineatts(2, LineSolid, CapButt, JoinMiter);
+		dc->drawrect(rect, true);
+		dc->setlineatts(t_linesize, t_linestyle, t_capstyle, t_joinstyle);
+	}
+
 	if (!p_isolated)
 	{
 		dc -> end();
@@ -2776,6 +2801,14 @@ MCRectangle MCField::_cancelButtonIconRect() const
 #define FIELD_EXTRA_SCROLLBAR_FORE_COLOR (1 << 8)
 #define FIELD_EXTRA_SCROLLBAR_BACK_COLOR (1 << 9)
 #define FIELD_EXTRA_VERTICALALIGN    (1 << 10)
+// The input validation properties. Each is written only when it is set, so a
+// stack that uses none of them is saved exactly as before.
+#define FIELD_EXTRA_INPUTTYPE       (1 << 11)
+#define FIELD_EXTRA_INPUTREQUIRED   (1 << 12)
+#define FIELD_EXTRA_INPUTMIN        (1 << 13)
+#define FIELD_EXTRA_INPUTMAX        (1 << 14)
+#define FIELD_EXTRA_INPUTSTEP       (1 << 15)
+#define FIELD_EXTRA_INPUTPATTERN    (1 << 16)
 
 IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint32_t p_version)
 {
@@ -2853,6 +2886,42 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
         t_size += sizeof(uint8_t);
     }
 
+    if (!MCStringIsEmpty(m_input_type))
+    {
+        t_flags |= FIELD_EXTRA_INPUTTYPE;
+        t_size += p_stream . MeasureStringRefNew(m_input_type, p_version >= kMCStackFileFormatVersion_7_0);
+    }
+
+    if (m_input_required)
+    {
+        t_flags |= FIELD_EXTRA_INPUTREQUIRED;
+        t_size += sizeof(uint8_t);
+    }
+
+    if (!MCStringIsEmpty(m_input_min))
+    {
+        t_flags |= FIELD_EXTRA_INPUTMIN;
+        t_size += p_stream . MeasureStringRefNew(m_input_min, p_version >= kMCStackFileFormatVersion_7_0);
+    }
+
+    if (!MCStringIsEmpty(m_input_max))
+    {
+        t_flags |= FIELD_EXTRA_INPUTMAX;
+        t_size += p_stream . MeasureStringRefNew(m_input_max, p_version >= kMCStackFileFormatVersion_7_0);
+    }
+
+    if (!MCStringIsEmpty(m_input_step))
+    {
+        t_flags |= FIELD_EXTRA_INPUTSTEP;
+        t_size += p_stream . MeasureStringRefNew(m_input_step, p_version >= kMCStackFileFormatVersion_7_0);
+    }
+
+    if (!MCStringIsEmpty(m_input_pattern))
+    {
+        t_flags |= FIELD_EXTRA_INPUTPATTERN;
+        t_size += p_stream . MeasureStringRefNew(m_input_pattern, p_version >= kMCStackFileFormatVersion_7_0);
+    }
+
 	IO_stat t_stat;
 	t_stat = p_stream . WriteTag(t_flags, t_size);
 
@@ -2905,6 +2974,24 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
 
     if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_VERTICALALIGN))
         t_stat = p_stream . WriteU8((uint8_t)vertical_align);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTTYPE))
+        t_stat = p_stream . WriteStringRefNew(m_input_type, p_version >= kMCStackFileFormatVersion_7_0);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTREQUIRED))
+        t_stat = p_stream . WriteU8(m_input_required ? 1 : 0);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTMIN))
+        t_stat = p_stream . WriteStringRefNew(m_input_min, p_version >= kMCStackFileFormatVersion_7_0);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTMAX))
+        t_stat = p_stream . WriteStringRefNew(m_input_max, p_version >= kMCStackFileFormatVersion_7_0);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTSTEP))
+        t_stat = p_stream . WriteStringRefNew(m_input_step, p_version >= kMCStackFileFormatVersion_7_0);
+
+    if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTPATTERN))
+        t_stat = p_stream . WriteStringRefNew(m_input_pattern, p_version >= kMCStackFileFormatVersion_7_0);
 
     if (t_stat == IO_NORMAL)
 		t_stat = MCObject::extendedsave(p_stream, p_part, p_version);
@@ -3042,6 +3129,69 @@ IO_stat MCField::extendedload(MCObjectInputStream& p_stream, uint32_t p_version,
                 vertical_align = static_cast<MCInterfaceFieldVerticalAlign>(t_value);
         }
 
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTTYPE) != 0)
+        {
+            MCStringRef t_string;
+            t_stat = checkloadstat(p_stream . ReadStringRefNew(t_string, p_version >= kMCStackFileFormatVersion_7_0));
+            if (t_stat == IO_NORMAL)
+            {
+                MCValueAssign(m_input_type, t_string);
+                MCValueRelease(t_string);
+            }
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTREQUIRED) != 0)
+        {
+            uint8_t t_value;
+            t_stat = checkloadstat(p_stream . ReadU8(t_value));
+            if (t_stat == IO_NORMAL)
+                m_input_required = (t_value != 0);
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTMIN) != 0)
+        {
+            MCStringRef t_string;
+            t_stat = checkloadstat(p_stream . ReadStringRefNew(t_string, p_version >= kMCStackFileFormatVersion_7_0));
+            if (t_stat == IO_NORMAL)
+            {
+                MCValueAssign(m_input_min, t_string);
+                MCValueRelease(t_string);
+            }
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTMAX) != 0)
+        {
+            MCStringRef t_string;
+            t_stat = checkloadstat(p_stream . ReadStringRefNew(t_string, p_version >= kMCStackFileFormatVersion_7_0));
+            if (t_stat == IO_NORMAL)
+            {
+                MCValueAssign(m_input_max, t_string);
+                MCValueRelease(t_string);
+            }
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTSTEP) != 0)
+        {
+            MCStringRef t_string;
+            t_stat = checkloadstat(p_stream . ReadStringRefNew(t_string, p_version >= kMCStackFileFormatVersion_7_0));
+            if (t_stat == IO_NORMAL)
+            {
+                MCValueAssign(m_input_step, t_string);
+                MCValueRelease(t_string);
+            }
+        }
+
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_INPUTPATTERN) != 0)
+        {
+            MCStringRef t_string;
+            t_stat = checkloadstat(p_stream . ReadStringRefNew(t_string, p_version >= kMCStackFileFormatVersion_7_0));
+            if (t_stat == IO_NORMAL)
+            {
+                MCValueAssign(m_input_pattern, t_string);
+                MCValueRelease(t_string);
+            }
+        }
+
         if (t_stat == IO_NORMAL)
             t_stat = checkloadstat(p_stream . Skip(t_length));
         
@@ -3074,6 +3224,14 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
                       return_key_type != kMCInterfaceReturnKeyTypeNone ||
                       m_password_field ||
                       !MCStringIsEmpty(m_hint_text) ||
+                      m_password_toggle ||
+                      m_cancel_button ||
+                      !MCStringIsEmpty(m_input_type) ||
+                      m_input_required ||
+                      !MCStringIsEmpty(m_input_min) ||
+                      !MCStringIsEmpty(m_input_max) ||
+                      !MCStringIsEmpty(m_input_step) ||
+                      !MCStringIsEmpty(m_input_pattern) ||
                       m_scrollbar_fore_set ||
                       m_scrollbar_back_set;
     
@@ -3109,8 +3267,16 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
 			fdata->setparagraphs(paragraphs);
 		}
 
+		// The text of a password field is never written out: a stack file is
+		// not a safe place for a password, and neither is anything else made
+		// by saving the field (a standalone, the object on the clipboard).
+		// A field with the show/hide button counts even while its text is
+		// shown. Such a field comes back empty; an older file that does hold
+		// the text still loads it, and loses it on the next save.
+		if (m_password_field || m_password_toggle)
+			;
 		// If p_part != 0, and the field is shared, we only want to save the '0' part.
-		if (getflag(F_SHARED_TEXT))
+		else if (getflag(F_SHARED_TEXT))
 		{
 			MCCdata *tptr;
 			tptr = getcarddata(fdata, 0, False);
