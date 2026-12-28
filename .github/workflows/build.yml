@@ -126,7 +126,7 @@ jobs:
             flex bison gawk \
             libmysqlclient-dev libpq-dev \
             default-jdk \
-            dpkg-dev rsync imagemagick patchelf
+            dpkg-dev rsync imagemagick patchelf rpm
 
       - name: Prepare cairo-features.h for Linux
         run: |
@@ -187,6 +187,22 @@ jobs:
           name: HyperXTalk-Linux-x86_64-deb
           path: dist/*.deb
           if-no-files-found: error
+          retention-days: 30
+
+      # The same files as an .rpm, for Fedora, RHEL 10 and openSUSE. It's made
+      # from the finished .deb, so it needs no RPM distribution here.
+      - name: Build .rpm
+        run: |
+          bash packaging/linux/build-rpm.sh dist/hyperxtalk_*_amd64.deb dist
+          ls -l dist
+
+      - name: Upload .rpm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-rpm
+          path: dist/*.rpm
+          if-no-files-found: error
+          compression-level: 0    # already compressed
           retention-days: 30
 
       # The AppImage too, for distributions the .deb doesn't install on. It
@@ -320,6 +336,34 @@ jobs:
 
       - name: Install and check the .deb
         run: ./packaging/linux/check-deb.sh deb/hyperxtalk_*_amd64.deb
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Linux x86_64 .rpm check
+  #
+  # In a clean Fedora container, packaging/linux/check-rpm.sh installs the
+  # .rpm: what it requires exists in Fedora, no installed program misses a
+  # library, speech recognition loads, the IDE opens, and both the IDE and a
+  # standalone made from it play video with their own VLC.
+  # ─────────────────────────────────────────────────────────────────────────────
+  test-linux-rpm:
+    name: Linux x86_64 .rpm package
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    container: fedora:43
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the .rpm
+        uses: actions/download-artifact@v4
+        with:
+          name: HyperXTalk-Linux-x86_64-rpm
+          path: rpm
+
+      - name: Install and check the .rpm
+        run: bash packaging/linux/check-rpm.sh rpm/hyperxtalk-*.x86_64.rpm
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Documentation site
@@ -860,8 +904,8 @@ jobs:
   release:
     name: Create Release
     if: startsWith(github.ref, 'refs/tags/v')
-    # The package checks too, so a .deb that doesn't install never ships.
-    needs: [build-macos, build-linux, test-linux-deb, build-linux-arm64, test-linux-arm64, build-windows]
+    # The package checks too, so a .deb or .rpm that doesn't install never ships.
+    needs: [build-macos, build-linux, test-linux-deb, test-linux-rpm, build-linux-arm64, test-linux-arm64, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -879,10 +923,11 @@ jobs:
           if [ -d "HyperXTalk-macOS-ARM64-Release" ]; then
             (cd HyperXTalk-macOS-ARM64-Release && zip -r ../HyperXTalk-macOS-ARM64.zip .)
           fi
-          # The Linux .debs (x86_64 and arm64 / Raspberry Pi) and the x86_64
-          # AppImage are single files. All required: their build jobs are in needs.
+          # The Linux .debs (x86_64 and arm64 / Raspberry Pi), and the x86_64
+          # .rpm and AppImage, are single files. All required: their build jobs are in needs.
           cp HyperXTalk-Linux-x86_64-deb/*.deb .
           cp HyperXTalk-Linux-arm64-deb/*.deb .
+          cp HyperXTalk-Linux-x86_64-rpm/*.rpm .
           cp HyperXTalk-Linux-x86_64-AppImage/*.AppImage .
           # The Windows build is already packaged as a portable ZIP.
           cp HyperXTalk-Windows-x86_64-Release/HyperXTalk-Windows-x86_64-Portable.zip .
@@ -898,6 +943,12 @@ jobs:
             `sudo apt install ./hyperxtalk_*_amd64.deb`. Includes speech
             recognition (Vosk, with its small English model).
 
+            **Linux x86_64 (`hyperxtalk-*.x86_64.rpm`):** for Fedora, RHEL 10 (and
+            AlmaLinux or Rocky Linux 10) and openSUSE. On Fedora and RHEL install with
+            `sudo dnf install ./hyperxtalk-*.x86_64.rpm`; on openSUSE, with
+            `sudo zypper install --allow-unsigned-rpm ./hyperxtalk-*.x86_64.rpm`.
+            Includes speech recognition (Vosk, with its small English model).
+
             **Linux x86_64 AppImage (`HyperXTalk-*-x86_64.AppImage`):** for other
             distributions, with glibc 2.39 or newer (Ubuntu 24.04, Debian 13,
             Fedora 40 and later). Make it executable and run it.
@@ -909,5 +960,6 @@ jobs:
           files: |
             artifacts/HyperXTalk-macOS-ARM64.zip
             artifacts/*.deb
+            artifacts/*.rpm
             artifacts/HyperXTalk-*.AppImage
             artifacts/HyperXTalk-Windows-x86_64-Portable.zip
