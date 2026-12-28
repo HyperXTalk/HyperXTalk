@@ -3267,8 +3267,16 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
 			fdata->setparagraphs(paragraphs);
 		}
 
+		// The text of a password field is never written out: a stack file is
+		// not a safe place for a password, and neither is anything else made
+		// by saving the field (a standalone, the object on the clipboard).
+		// A field with the show/hide button counts even while its text is
+		// shown. Such a field comes back empty; an older file that does hold
+		// the text still loads it, and loses it on the next save.
+		if (m_password_field || m_password_toggle)
+			;
 		// If p_part != 0, and the field is shared, we only want to save the '0' part.
-		if (getflag(F_SHARED_TEXT))
+		else if (getflag(F_SHARED_TEXT))
 		{
 			MCCdata *tptr;
 			tptr = getcarddata(fdata, 0, False);
