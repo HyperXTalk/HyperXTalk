@@ -5478,6 +5478,10 @@ revIDESpecialFolderPath (function)
 function revIDEStackIsBundled pStack
    local tFile
    if pStack is empty then return false
+   # Two tests, because pStack can be given in two forms. A short name
+   # ("revTools") is only found by "there is a stack": exists() wants a
+   # whole object reference. The long id of a control is only found by
+   # exists(): it is not the name of a stack.
    if there is a stack pStack then
       put the effective filename of stack pStack into tFile
    else if exists(pStack) then
