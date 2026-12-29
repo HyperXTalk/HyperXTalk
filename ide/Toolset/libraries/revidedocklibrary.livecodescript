@@ -2079,6 +2079,13 @@ private command __fitFloatingEditor pStack
    end if
 end __fitFloatingEditor
 
+command revIDEDockFitFloatingEditor pStack
+   if not revIDEDockIsOn() then exit revIDEDockFitFloatingEditor
+   if there is not a stack pStack or the mode of stack pStack is 0 then exit revIDEDockFitFloatingEditor
+   if revIDEDockIsDockedEditor(pStack) then exit revIDEDockFitFloatingEditor
+   __fitFloatingEditor pStack
+end revIDEDockFitFloatingEditor
+
 private command __releaseScriptEditors
    local tStack, tHidden
    put __hiddenEditors() into tHidden
@@ -2091,6 +2098,9 @@ private command __releaseScriptEditors
       __unlockMessages
       revIDEPositionPalette tStack
       __fitFloatingEditor tStack
+      # And again once the window has its title bar: on Windows and Linux
+      # its height is only known then.
+      send "revIDEDockFitFloatingEditor tStack" to me in 400 milliseconds
    end repeat
    # One hidden behind the stack would otherwise stay hidden.
    repeat for each line tStack in tHidden
