@@ -230,11 +230,17 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    
    # Loop through the editors and get the minimum width of the labels and editors
    # To work out an initial row width
-   local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup
+   local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup, tMinFullWidth
+   put 0 into tMinFullWidth
    repeat for each element tElement in pGroupList
       if there is not a group tElement["label"] of group "inspector" of me then next repeat
       put the long id of group tElement["label"] of group "inspector" of me into tRowGroup
       local tEditorsReportedWidth, tLabelReportedWidth
+      if the rowFullWidth of tRowGroup then
+         # Not beside the labels, so it does not add to them.
+         put max(tMinFullWidth, the rowMinWidth of tRowGroup) into tMinFullWidth
+         next repeat
+      end if
       put the rowMinWidth of tRowGroup into tEditorsReportedWidth
       put the rowLabelWidth of tRowGroup into tLabelReportedWidth
       
@@ -245,7 +251,7 @@ on inspectorLayoutGroups pGroupList, pForceHeight
          put tLabelReportedWidth into tMinLabelWidth
       end if
    end repeat
-   put tMinEditorsWidth + tMinLabelWidth  into tMinRowWidth 
+   put max(tMinEditorsWidth + tMinLabelWidth, tMinFullWidth) into tMinRowWidth
    put tMinRowWidth into tRowWidth
    
    # Next, check the width of the stack as it stands.
@@ -291,7 +297,18 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    
    lock messages
    
-   if the minWidth of me < tMinRowWidth + (tMargin*2) then
+   if revIDEDockIsOn() and revIDEDockManages(the short name of me) then
+      # Docked layout: the minimum is what is being shown now needs, and
+      # no more. Left at the widest it had ever been (as below), one
+      # visit to a wide editor kept the whole column of panes from being
+      # dragged any narrower for the rest of the session.
+      local tNeededWidth
+      put tMinRowWidth + (tMargin*2) into tNeededWidth
+      if there is a widget "header_background" of group "background" of me then
+         put max(tNeededWidth, the minWidth of widget "header_background" of group "background" of me) into tNeededWidth
+      end if
+      set the minWidth of me to tNeededWidth
+   else if the minWidth of me < tMinRowWidth + (tMargin*2) then
       set the minWidth of me to tMinRowWidth + (tMargin*2)
    end if
    
@@ -609,10 +626,16 @@ on inspectorGenerateGroups pGroupList
       local tName
       put the short name of tRowGroup into tName
       if exists(tRowGroup) then
-         local tPropList, tProperty
+         local tPropList, tProperty, tFullLabel
+         put empty into tFullLabel
          repeat with y = 1 to the number of elements in tElement["proplist"]
             put tElement["proplist"][y] into tProperty
             if tProperty["user_visible"] is false then next repeat
+            # A label cut short to keep the inspector narrow has its full
+            # wording in the tooltip column
+            if tProperty["tooltip"] is not empty and tFullLabel is empty then
+               put tProperty["tooltip"] into tFullLabel
+            end if
             dispatch "propertyRegister" to tRowGroup with tProperty
             
             # Build the list of properties to display in the tooltip for the row
@@ -632,6 +655,14 @@ on inspectorGenerateGroups pGroupList
          else
             put tPropList into tTooltip
             put tElement["label"] into tLabel
+         end if
+         
+         if tFullLabel is not empty then
+            if gRevLanguageNames then
+               put tFullLabel into tTooltip
+            else
+               put tFullLabel & return & tTooltip into tTooltip
+            end if
          end if
          
          set the rowTooltip of tRowGroup to tTooltip

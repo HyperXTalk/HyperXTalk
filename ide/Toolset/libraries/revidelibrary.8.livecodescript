@@ -121,7 +121,7 @@ end __resolvePopupData
 
 private function __propertyDataMapping
    local tMapping 
-   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13" into tMapping
+   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13,tooltip:14" into tMapping
    split tMapping by comma and ":"
    return tMapping
 end __propertyDataMapping
@@ -6005,7 +6005,7 @@ end revIDEPropertyReset
 
 function revIDEPropertySections
 	// AL-2015-03-03: [[ Bug 14769 ]] Add 'Table' section to the property inspector
-   return "Basic,Stack Files,Data Grid,Contents,Columns,Custom,Table,Colors,Effects,Icons,Position,Text,Advanced,Geometry Manager,Align Controls"
+   return "Basic,Stack Files,Data Grid,Contents,Columns,Custom,Table,Colors,Effects,Icons,Position,Layout,Text,Advanced,Geometry Manager,Align Controls"
 end revIDEPropertySections
 
 function revIDEPropertySectionNameToIconName pName
@@ -6054,6 +6054,8 @@ function revIDEPropertySectionNameToIconName pName
          return "object align left"
       case "geometry manager"
          return "object justify both"
+      case "layout"
+         return "th large"
       case "stack files"
          return "files alt"
       case "contents"
@@ -15194,6 +15196,257 @@ function revIDEGetGeometry pObject, pProperty
    put revGetGeometry() into tValue["geometry"]
    return tValue
 end revIDEGetGeometry
+
+##################################################
+#
+#          LAYOUT
+#
+##################################################
+
+# The script library that places the controls of a group or card whose
+# layout property is set. A copy used from a file ("hxtLayout") counts too.
+constant kLayoutLibraryNames = "com.hyperxtalk.library.hxtlayout,hxtLayout"
+constant kLayoutContainerProps = "layout,layoutSpacing,layoutPadding,layoutAlign,layoutRules"
+constant kLayoutChildProps = "layoutWidth,layoutHeight,layoutMinWidth,layoutMaxWidth,layoutMinHeight,layoutMaxHeight,layoutIgnore"
+
+/**
+Whether the layout library is loaded, so that setting a layout property
+places the controls.
+*/
+function revIDELayoutAvailable
+   local tName
+   repeat for each item tName in kLayoutLibraryNames
+      if there is a stack tName then
+         if the long id of stack tName is among the lines of the backScripts \
+               or tName is among the lines of the stacksInUse then return true
+      end if
+   end repeat
+   return false
+end revIDELayoutAvailable
+
+# The controls a layout places, in order: those the group or card owns
+# itself that are visible and not left out.
+private function __layoutKids pOwner
+   local tList, tID, tKid, tIndex
+   if word 1 of pOwner is "group" then
+      repeat for each line tID in the childControlIDs of pOwner
+         put the long id of control id tID of pOwner into tKid
+         if the visible of tKid and the layoutIgnore of tKid is not true then put tKid & return after tList
+      end repeat
+   else
+      repeat with tIndex = 1 to the number of controls of pOwner
+         put the long id of control tIndex of pOwner into tKid
+         if the long id of the owner of tKid is not pOwner then next repeat
+         if the visible of tKid and the layoutIgnore of tKid is not true then put tKid & return after tList
+      end repeat
+   end if
+   delete the last char of tList
+   return tList
+end __layoutKids
+
+private function __layoutOwnerName pOwner
+   if word 1 of pOwner is "card" then return "the card"
+   return "group" && quote & the short name of pOwner & quote
+end __layoutOwnerName
+
+/**
+The getter the property inspector uses for its Layout tab. The value is an
+array: what the object is, its own layout settings if it is a group or a
+card, and its settings as a control inside a layout if its owner is one.
+*/
+function revIDEGetLayout pObject, pProperty
+   local tValue, tProps, tName, tOwner, tKids
+   put the long id of pObject into pObject
+   put pObject into tValue["object"]
+   put word 1 of pObject into tValue["kind"]
+   put revIDELayoutAvailable() into tValue["available"]
+   put the customProperties of pObject into tProps
+   # rules for window widths can belong to any object, a plain control too
+   put tProps["layoutRules"] into tValue["layoutRules"]
+
+   put tValue["kind"] is among the items of "group,card" into tValue["canContain"]
+   if tValue["canContain"] then
+      repeat for each item tName in kLayoutContainerProps
+         put tProps[tName] into tValue[tName]
+      end repeat
+      if tValue["layout"] is empty then put "none" into tValue["layout"]
+   end if
+
+   put false into tValue["inLayout"]
+   if tValue["kind"] is not among the items of "card,stack" then
+      put the long id of the owner of pObject into tOwner
+      put tOwner into tValue["owner"]
+      put __layoutOwnerName(tOwner) into tValue["ownerName"]
+      if word 1 of tOwner is among the items of "group,card" \
+            and the layout of tOwner is among the items of "row,column,wrap" then
+         put true into tValue["inLayout"]
+         put the layout of tOwner into tValue["ownerLayout"]
+         repeat for each item tName in kLayoutChildProps
+            put tProps[tName] into tValue[tName]
+         end repeat
+         put the width of pObject into tValue["width"]
+         put the height of pObject into tValue["height"]
+         put __layoutKids(tOwner) into tKids
+         put the number of lines of tKids into tValue["count"]
+         put lineOffset(pObject, tKids) into tValue["index"]
+      end if
+   end if
+
+   # A layout group that is not inside another layout has a size of its own
+   put false into tValue["isRoot"]
+   if tValue["kind"] is "group" and not tValue["inLayout"] and tValue["layout"] is not "none" then
+      put true into tValue["isRoot"]
+      repeat for each item tName in kLayoutChildProps
+         put tProps[tName] into tValue[tName]
+      end repeat
+      put the width of pObject into tValue["width"]
+      put the height of pObject into tValue["height"]
+   end if
+   return tValue
+end revIDEGetLayout
+
+/**
+The setter the property inspector uses for its Layout tab. pValue["set"]
+holds the settings to change, by name. The layout library checks each one
+and places the controls again; what it will not take is shown to the user.
+*/
+on revIDESetLayout pObject, pProperty, pValue
+   local tName, tAvailable, tError, tNew
+   if pValue["set"] is not an array then exit revIDESetLayout
+   put revIDELayoutAvailable() into tAvailable
+   # A group still called after the layout it was made with (Row, Column,
+   # Wrap) is renamed with it, so that its name does not say the wrong thing.
+   put pValue["set"]["layout"] into tNew
+   if word 1 of the name of pObject is "group" and tNew is among the items of "row,column,wrap" \
+         and the short name of pObject is among the items of "Row,Column,Wrap" then
+      set the name of pObject to toUpper(char 1 of tNew) & char 2 to -1 of tNew
+   end if
+   # A card remembers where its controls were when a layout is switched on,
+   # and puts them back when it is switched off.
+   local tOld, tRestore
+   put false into tRestore
+   if word 1 of pObject is "card" and "layout" is among the keys of pValue["set"] then
+      put the layout of pObject into tOld
+      if tOld is among the items of ",none" and tNew is among the items of "row,column,wrap" then
+         __layoutRemember pObject
+      else if tNew is among the items of ",none" and tOld is among the items of "row,column,wrap" then
+         put true into tRestore
+      end if
+   end if
+   repeat for each item tName in kLayoutContainerProps & comma & kLayoutChildProps
+      if tName is not among the keys of pValue["set"] then next repeat
+      try
+         if tAvailable then
+            set the tName of pObject to pValue["set"][tName]
+         else
+            # No library: keep the setting, it takes effect once there is one
+            lock messages
+            set the tName of pObject to pValue["set"][tName]
+            unlock messages
+         end if
+      catch tError
+         unlock messages
+         if tError begins with "hxtLayout:" then
+            answer error char 12 to -1 of tError
+         end if
+         put false into tRestore
+         exit repeat
+      end try
+   end repeat
+   if tRestore then __layoutPutBack pObject
+   # Left out of the layout, to be placed by hand: it must not be locked.
+   # (A group that is itself a layout is seen to by the library, which
+   # keeps it locked if it has a size that it would lose.)
+   if pValue["set"]["layoutIgnore"] is true and word 1 of pObject is not "card" then
+      if the layout of pObject is not among the items of "row,column,wrap" and the lockLoc of pObject then
+         set the lockLoc of pObject to false
+      end if
+   end if
+end revIDESetLayout
+
+private command __layoutRemember pCard
+   local tID, tList
+   repeat for each line tID in the childControlIDs of pCard
+      put tID & tab & the rect of control id tID of pCard & return after tList
+   end repeat
+   set the cREVGeneral["layoutBefore"] of pCard to tList
+end __layoutRemember
+
+private command __layoutPutBack pCard
+   local tList, tLine, tID
+   put the cREVGeneral["layoutBefore"] of pCard into tList
+   if tList is empty then exit __layoutPutBack
+   set the itemDelimiter to tab
+   lock screen
+   repeat for each line tLine in tList
+      put item 1 of tLine into tID
+      if tID is not an integer then next repeat
+      if there is no control id tID of pCard then next repeat
+      try
+         set the rect of control id tID of pCard to item 2 of tLine
+      end try
+   end repeat
+   set the cREVGeneral["layoutBefore"] of pCard to empty
+   # layouts that stand on the card settle again in their old place
+   if revIDELayoutAvailable() then dispatch "layoutRefresh" to pCard with pCard
+   unlock screen
+end __layoutPutBack
+
+/**
+Moves a control one place earlier or later in the order of the layout it is
+in, and places the layout's controls again.
+*/
+command revIDELayoutMove pObject, pDirection
+   local tOwner, tKids, tIndex, tOther
+   put the long id of pObject into pObject
+   put the long id of the owner of pObject into tOwner
+   put __layoutKids(tOwner) into tKids
+   put lineOffset(pObject, tKids) into tIndex
+   if tIndex is 0 then exit revIDELayoutMove
+   lock screen
+   lock messages
+   if pDirection is "earlier" and tIndex > 1 then
+      put line tIndex - 1 of tKids into tOther
+      relayer pObject before tOther
+   else if pDirection is "later" and tIndex < the number of lines of tKids then
+      put line tIndex + 1 of tKids into tOther
+      relayer pObject after tOther
+   end if
+   unlock messages
+   if revIDELayoutAvailable() then
+      dispatch "layoutRefresh" to pObject with pObject
+   end if
+   unlock screen
+   # the order changed with messages locked: let the Project Browser know
+   revIDEMessageSend "ideNewControl", pObject
+end revIDELayoutMove
+
+/**
+Turns the selected controls, arranged by hand, into a layout: they are
+grouped, and their order, gap and alignment are read from where they are.
+The new group is selected.
+*/
+command revIDELayoutFromSelection
+   local tObjects, tFirst, tGroup, tError
+   put revIDESelectedObjects() into tObjects
+   if the number of lines of tObjects < 2 then exit revIDELayoutFromSelection
+   if not revIDELayoutAvailable() then exit revIDELayoutFromSelection
+   put line 1 of tObjects into tFirst
+   try
+      dispatch "layoutGroupControls" to tFirst with tObjects
+      put the result into tGroup
+   catch tError
+      if tError begins with "hxtLayout:" then answer error char 12 to -1 of tError
+      exit revIDELayoutFromSelection
+   end try
+   if tGroup is not empty and exists(tGroup) then
+      # The library makes the group with messages locked. Send what the
+      # engine sends for a new group, so that the IDE takes note of it (the
+      # Project Browser shows it, and it gets its IDE properties).
+      send "newGroup" to tGroup
+      revIDESelectObjects tGroup
+   end if
+end revIDELayoutFromSelection
 
 ##################################################
 #

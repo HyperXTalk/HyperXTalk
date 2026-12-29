@@ -45,3 +45,4 @@ right					true
 bottom					true							
 layer												
 number					false							
+layout:revIDEGetLayout:revIDESetLayout	Layout	Basic	com.livecode.pi.layout	true	false		no_default					

@@ -90,6 +90,7 @@
 				'script-libraries/splitter/splitter.livecodescript',
 				'script-libraries/datepicker/datepicker.livecodescript',
 				'script-libraries/hxtguides/hxtguides.livecodescript',
+				'script-libraries/hxtlayout/hxtlayout.livecodescript',
 			],
 			'conditions':
 			[

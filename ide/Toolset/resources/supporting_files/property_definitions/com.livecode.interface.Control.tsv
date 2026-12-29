@@ -3,6 +3,7 @@ type	control
 title	Control Properties											
 												
 -----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----	-----
+layout:revIDEGetLayout:revIDESetLayout	Layout	Layout	com.livecode.pi.layout	true	false		no_default					
 geometry:revIDEGetGeometry:revIDESetGeometry	Geometry	Geometry Manager	com.livecode.pi.geometry	true	false							
 location												
 resize:revIDEGetRectProperty:revIDESetRectProperty	Resize when setting rect property	Position	com.livecode.pi.boolean	true	false							
