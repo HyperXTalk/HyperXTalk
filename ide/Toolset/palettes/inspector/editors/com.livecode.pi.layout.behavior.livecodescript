@@ -101,8 +101,17 @@ on editorResize
    lock messages
    placeControls
    unlock messages
+   tellHeight
    unlock screen
 end editorResize
+
+-- The inspector asks the editor for its height. Set with messages locked
+-- (as placeControls runs) the value never reached the editor's setProp, and
+-- the inspector fell back to measuring the controls, which cut the bottom
+-- off the last of them.
+private command tellHeight
+   set the editorHeight of me to sHeight
+end tellHeight
 
 on editorFinalize
    if sPending is not empty then cancel sPending
@@ -120,6 +129,7 @@ private command showData
    fillControls
    placeControls
    unlock messages
+   tellHeight
    unlock screen
    if sHeight is not tOldHeight then
       if sPending is not empty then cancel sPending
@@ -568,7 +578,6 @@ private command placeControls
    end if
 
    put max(21, tY - tTop + 4) into sHeight
-   set the editorHeight of me to sHeight
 end placeControls
 
 -- A control on a row: at pX, centred on the row that starts at pY.
