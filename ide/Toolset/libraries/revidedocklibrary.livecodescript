@@ -635,10 +635,11 @@ end revIDEDockEnsurePanes
 private function __panesWanted
    if the tool is "browse tool" then return false
    if revIDEGetPreference(kDockPanesPreference) is true then return false
-   # Not while a Script Editor is the window in front: the IDE hides the
-   # palettes for it, and they must not be brought straight back. (A
-   # docked Script Editor is a pane like the others and hides nothing.)
-   if __floatingEditorHasFocus() then return false
+   # Not while a detached Script Editor is the window in front, if the
+   # Script Editor preference to hide the palettes is on: the IDE hides
+   # them for it, and they must not be brought straight back. (A docked
+   # Script Editor is a pane like the others and hides nothing.)
+   if revIDEGetPreference("cSEHidePalettes") is true and __floatingEditorHasFocus() then return false
    return __hasUserStack()
 end __panesWanted
 
@@ -2032,6 +2033,52 @@ end __dockPlaceScriptEditor
 
 # Gives every Script Editor this library docked its title bar back and puts
 # it where it was when it floated.
+# A Script Editor that has just been let go keeps to the space between the
+# toolbar and the bottom of the working area (above the macOS Dock or the
+# taskbar), and to the left of the pane column, which stays and would cover
+# it: its title bar below the toolbar, its bottom edge on screen. It is
+# moved, and made smaller only if it is bigger than that space.
+private command __fitFloatingEditor pStack
+   local tMenuBar, tScreen, tRect, tFrame, tAbove, tBelow, tMinTop, tMaxBottom, tHeight
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is not a stack tMenuBar or the mode of stack tMenuBar is 0 then exit __fitFloatingEditor
+   if the screen of stack pStack is not the screen of stack tMenuBar then exit __fitFloatingEditor
+   put revIDEStackScreenRect(tMenuBar, true) into tScreen
+   put the rect of stack pStack into tRect
+   # The title bar, and the menu bar a window has on Windows and Linux,
+   # are outside the stack's rect.
+   put the effective rect of stack pStack into tFrame
+   put item 2 of tRect - item 2 of tFrame into tAbove
+   put item 4 of tFrame - item 4 of tRect into tBelow
+   if tAbove is not a number or tAbove < kDockTitleBarHeight then put kDockTitleBarHeight into tAbove
+   if tBelow is not a number or tBelow < 0 then put 0 into tBelow
+   put the bottom of stack tMenuBar + tAbove into tMinTop
+   put item 4 of tScreen - tBelow into tMaxBottom
+   if tMaxBottom - tMinTop < 200 then exit __fitFloatingEditor
+   put min(item 4 of tRect - item 2 of tRect, tMaxBottom - tMinTop) into tHeight
+   if item 2 of tRect < tMinTop then
+      put tMinTop into item 2 of tRect
+   else if item 2 of tRect + tHeight > tMaxBottom then
+      put tMaxBottom - tHeight into item 2 of tRect
+   end if
+   put item 2 of tRect + tHeight into item 4 of tRect
+   # Clear of the pane column.
+   local tMaxRight, tWidth
+   put item 3 of tScreen into tMaxRight
+   if there is a stack kDockColumnDividerStack and the mode of stack kDockColumnDividerStack is not 0 \
+         and the visible of stack kDockColumnDividerStack then
+      put the left of stack kDockColumnDividerStack into tMaxRight
+   end if
+   if tMaxRight - item 1 of tScreen >= 300 and item 3 of tRect > tMaxRight then
+      put min(item 3 of tRect - item 1 of tRect, tMaxRight - item 1 of tScreen) into tWidth
+      put tMaxRight - tWidth into item 1 of tRect
+      put tMaxRight into item 3 of tRect
+   end if
+   if the rect of stack pStack is not tRect then
+      set the rect of stack pStack to tRect
+   end if
+end __fitFloatingEditor
+
 private command __releaseScriptEditors
    local tStack, tHidden
    put __hiddenEditors() into tHidden
@@ -2043,6 +2090,7 @@ private command __releaseScriptEditors
       __restoreDecorations tStack
       __unlockMessages
       revIDEPositionPalette tStack
+      __fitFloatingEditor tStack
    end repeat
    # One hidden behind the stack would otherwise stay hidden.
    repeat for each line tStack in tHidden

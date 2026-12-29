@@ -2217,17 +2217,16 @@ on revSEDelayTogglePalettes pShow
          put empty into sHiddenPalettes["revErrorDisplay"]
       end if
       
-      # Docked layout: the docked panes (and the dividers between them)
-      # fill the edges of the screen and would sit on top of the Script
-      # Editor, so they always make way for it, as if both of these
-      # preferences were ticked. Everything else, a detached pane included,
-      # is an ordinary palette and follows the preferences.
+      # Docked layout: a Script Editor that floats is one the user has
+      # detached, and the dock library puts it in the space the panes
+      # leave, so the docked panes stay where they are and, like every
+      # other palette, follow the preferences.
       # A docked Script Editor is one of the panes: while it is showing
       # they stay, whatever the preferences say, and are laid out round it.
       local tHidePalettes, tDocked, tEditorDocked
       put revIDEGetPreference ("cSEHidePalettes") is true into tHidePalettes
       put revIDEDockScriptEditorIsShowing() into tEditorDocked
-      put (revIDEDockIsOn() and not tEditorDocked) into tDocked
+      put false into tDocked
       if tHidePalettes or tDocked then
          local tOpenStacks
          put the openStacks into tOpenStacks
