@@ -291,7 +291,18 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    
    lock messages
    
-   if the minWidth of me < tMinRowWidth + (tMargin*2) then
+   if revIDEDockIsOn() and revIDEDockManages(the short name of me) then
+      # Docked layout: the minimum is what is being shown now needs, and
+      # no more. Left at the widest it had ever been (as below), one
+      # visit to a wide editor kept the whole column of panes from being
+      # dragged any narrower for the rest of the session.
+      local tNeededWidth
+      put tMinRowWidth + (tMargin*2) into tNeededWidth
+      if there is a widget "header_background" of group "background" of me then
+         put max(tNeededWidth, the minWidth of widget "header_background" of group "background" of me) into tNeededWidth
+      end if
+      set the minWidth of me to tNeededWidth
+   else if the minWidth of me < tMinRowWidth + (tMargin*2) then
       set the minWidth of me to tMinRowWidth + (tMargin*2)
    end if
    

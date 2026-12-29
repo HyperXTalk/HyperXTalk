@@ -1274,11 +1274,26 @@ command revIDEDockDividerDrag pWhich
    revIDESetPreference kDockDividerPreference, sDividerFraction
 end revIDEDockDividerDrag
 
+# Lets the column go back to the width the user asked for, if what the
+# panes once needed has been holding it wider than that: the need is
+# worked out again from what they show now.
+private command __forgetColumnNeed
+   put empty into sColumnWidth
+   revIDEDockLayout
+end __forgetColumnNeed
+
 # Follows the mouse while the column's divider (pWhich is "column") or the
 # Message Box's (pWhich is "message") is dragged, then remembers the size.
 private command __dragEdge pWhich
    local tScreen, tSize
    put revIDEStackScreenRect(revIDEPaletteToStackName("menubar"), true) into tScreen
+   
+   # What the panes need is kept from shrinking so that the middle does
+   # not shift as the selection changes; but once the user takes hold of
+   # the divider it is worked out afresh, from what the panes show now.
+   # Otherwise the column could never again be made narrower than the
+   # widest thing the inspector had shown.
+   if pWhich is "column" then __forgetColumnNeed
    
    # The panes are resized as the mouse moves. (Having only the divider
    # follow the mouse, with the panes catching up when it paused, was
@@ -1348,6 +1363,8 @@ command revIDEDockSetSize pWhich, pSize, pRemember
    put round(pSize) into pSize
    if pWhich is "column" then
       put max(kDockRightWidth, pSize) into pSize
+      # While the divider is dragged this was done as it was pressed.
+      if pRemember is not false then __forgetColumnNeed
       if pSize is not sColumnWanted then
          put pSize into sColumnWanted
          revIDEDockLayout
