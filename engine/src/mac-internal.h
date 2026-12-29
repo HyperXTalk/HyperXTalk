@@ -678,6 +678,10 @@ void MCMacPlatformSetGlobalVolume(double volume);
 
 // MW-2014-04-23: [[ CocoaBackdrop ]] Ensures the windows are stacked correctly.
 void MCMacPlatformSyncBackdrop(void);
+// HXT: As above, but run from the event loop rather than immediately. Use this
+//   from inside AppKit's event handling, where re-ordering windows is unsafe.
+//   Pass true if the app has just become active, to raise the key window first.
+void MCMacPlatformScheduleSyncBackdrop(bool p_activated);
 
 // MW-2014-06-11: [[ Bug 12436 ]] These are used to ensure that the cursor doesn't get clobbered whilst in an user area snapshot.
 void MCMacPlatformLockCursor(void);
