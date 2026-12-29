@@ -651,9 +651,10 @@ void MCMacPlatformWindowWindowMoved(NSWindow *self, MCPlatformWindowRef p_window
     if (MCMacPlatformApplicationPseudoModalFor() != nil)
         return NO;
     
-    // MW-2014-04-23: [[ CocoaBackdrop ]] This method is called after the window has
-    //   been re-ordered but before anything else - an ideal time to sync the backdrop.
-    MCMacPlatformSyncBackdrop();
+    // HXT: [[ Bug 757 ]] AppKit calls this while it is still deciding what the
+    //   click does, and the app may not be active yet. Only schedule the sync, so
+    //   that it runs once the click has been dispatched.
+    MCMacPlatformScheduleSyncBackdrop(false);
 	return YES;
 }
 

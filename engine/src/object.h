@@ -1090,9 +1090,11 @@ public:
 	Exec_stat handleparent(Handler_type type, MCNameRef message, MCParameter* parameters);
 
 	// IM-2013-07-24: [[ ResIndependence ]] Add scale factor to allow taking high-res snapshots
-	MCImageBitmap *snapshot(const MCRectangle *rect, const MCPoint *size, MCGFloat p_scale_factor, bool with_effects);
+	// When there is no bitmap because it could not be made (too big, or out
+	// of memory) rather than because the area is empty, r_failed is true.
+	MCImageBitmap *snapshot(const MCRectangle *rect, const MCPoint *size, MCGFloat p_scale_factor, bool with_effects, bool *r_failed = nullptr);
 	bool snapshot_bounds(const MCRectangle *rect, bool with_effects, MCRectangle& r_rect, MCBitmapEffectsRef& r_effects);
-	void snapshot_render(MCGContextRef p_context, const MCRectangle& p_rect, MCBitmapEffectsRef p_effects);
+	bool snapshot_render(MCGContextRef p_context, const MCRectangle& p_rect, MCBitmapEffectsRef p_effects);
 	// As snapshot, but what is drawn is kept as an SVG document.
 	bool snapshot_svg(const MCRectangle *rect, const MCPoint *size, bool with_effects, MCDataRef& r_svg);
 

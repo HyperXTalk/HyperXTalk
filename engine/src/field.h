@@ -252,6 +252,10 @@ private:
     MCStringRef m_input_step;    // step (numeric types)
     MCStringRef m_input_pattern; // custom regex pattern
     bool m_input_required : 1;   // value must be non-empty
+    // True from a failed input check (on leaving the field, or validateField)
+    // until the text passes. The field is drawn with an outline meanwhile.
+    // Not saved with the stack.
+    bool m_input_invalid : 1;
     MCTextDirection text_direction;
     MCInterfaceFieldCursorMovement cursor_movement;
     MCInterfaceKeyboardType keyboard_type : 4;
@@ -797,6 +801,11 @@ public:
     void SetInputPattern(MCExecContext& ctxt, MCStringRef p_string);
     // Returns nullptr if valid, or a retained error string if not.
     MCStringRef ValidateInput() const;
+    // Record the outcome of an input check and redraw if it changed.
+    void SetInputInvalid(bool p_invalid);
+    // If the field is marked as failing, check it again and clear the mark
+    // once the text passes.
+    void RecheckInputInvalid();
 
     // Returns the bounding rect of the password-toggle eye icon in card coords.
     // Used for both drawing (fieldf.cpp) and hit-testing (mdown).

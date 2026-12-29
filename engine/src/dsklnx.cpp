@@ -422,6 +422,86 @@ int inet_aton(const char *cp, struct in_addr *inp)
 // SIGCHLD handler.
 pid_t waitedpid;
 
+// OXT-Beyond: how the engine ends after a crash: a SIGSEGV, SIGBUS or
+// SIGILL, or a SIGABRT with no UI (abort(), which glibc calls when it finds
+// the heap damaged, and which assert() and C++ call). The handler used to
+// call exit(), which runs the C++ destructors and the atexit handlers.
+// They free memory, and after a crash in malloc or free (heap corruption,
+// most often) the heap's lock is still held: the free waited for it
+// forever, so a crashed engine with no UI hung instead of ending, and
+// whatever ran it (a test runner, a build, a CGI host) waited with it.
+// Every heap-corruption crash that fuzzing HyperCard import found did so
+// (2026-12-05). _exit() runs none of them, which a crash cannot trust
+// anyway. What exit() did that a person or a script could see is kept:
+// the output the engine had buffered (stdout, files open for writing) is
+// written first, and the exit status is the same.
+static void exit_after_crash(int p_status)
+{
+    fflush(NULL);
+    _exit(p_status);
+}
+
+// OXT-Beyond: writes "<engine> exiting on signal <n>", as the handler always
+// has, without taking memory when it can: converting the engine's path to
+// the system's text allocates, and would wait for the heap's lock as
+// exit() did (see exit_after_crash). A path in ASCII is the same in every
+// encoding a Linux system uses, so it is copied as it is (reading a
+// string's chars allocates nothing); any other is converted as before.
+static void print_crash_message(int p_signal)
+{
+    char t_ascii[1024];
+    uindex_t t_length = 0;
+    bool t_is_ascii = false;
+    if (MCcmd != nullptr)
+    {
+        t_length = MCStringGetLength(MCcmd);
+        t_is_ascii = t_length < sizeof(t_ascii);
+    }
+    for (uindex_t i = 0; t_is_ascii && i < t_length; i++)
+    {
+        unichar_t t_char = MCStringGetCharAtIndex(MCcmd, i);
+        if (t_char == 0 || t_char >= 0x80)
+            t_is_ascii = false;
+        else
+            t_ascii[i] = char(t_char);
+    }
+
+    if (t_is_ascii)
+    {
+        t_ascii[t_length] = '\0';
+        fprintf(stderr, "%s exiting on signal %d\n", t_ascii, p_signal);
+        return;
+    }
+
+    MCAutoStringRefAsSysString t_cmd;
+    /* UNCHECKED */ t_cmd.Lock(MCcmd);
+    fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, p_signal);
+}
+
+// OXT-Beyond: KillAll (MCS_killall) for a crash. The processes the engine
+// opened are killed and waited for, last first, as KillAll does it, but
+// their names are not released: that frees memory, and would wait for the
+// heap's lock as exit() did (see exit_after_crash). The engine is about to
+// end, so nothing needs them freed.
+static void kill_processes_after_crash(void)
+{
+    struct sigaction action;
+    memset((char *)&action, 0, sizeof(action));
+    action.sa_handler = (void (*)(int))SIG_IGN;
+    sigaction(SIGCHLD, &action, NULL);
+
+    for (uindex_t i = MCnprocesses; i > 0; i--)
+    {
+        Streamnode &t_process = MCprocesses[i - 1];
+        if (t_process.pid != 0
+                && (t_process.ihandle != NULL || t_process.ohandle != NULL))
+        {
+            kill(t_process.pid, SIGKILL);
+            waitpid(t_process.pid, NULL, 0);
+        }
+    }
+}
+
 static void handle_signal(int sig)
 {
     MCHandler handler(HT_MESSAGE);
@@ -448,23 +528,35 @@ static void handle_signal(int sig)
         default:
             break;
         }
+        {
+            // A TERM that shutDownRequest does not take ends the engine as
+            // it always has: the heap is whole, so exit() may run
+            MCAutoStringRefAsSysString t_cmd;
+            /* UNCHECKED */ t_cmd.Lock(MCcmd);
+            fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, sig);
+            MCS_killall();
+            exit(-1);
+        }
     case SIGILL:
     case SIGBUS:
     case SIGSEGV:
-    {
-        MCAutoStringRefAsSysString t_cmd;
-        /* UNCHECKED */ t_cmd.Lock(MCcmd);
-        fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, sig);
-        MCS_killall();
-        exit(-1);
-    }
+        print_crash_message(sig);
+        kill_processes_after_crash();
+        exit_after_crash(-1);
+        break;
     case SIGHUP:
     case SIGINT:
     case SIGQUIT:
     case SIGIOT:
             fprintf(stderr,"\n\nGot SIGIOT\n");
         if (MCnoui)
+        {
+            // An abort is a crash (exit_after_crash); a HUP, INT or QUIT
+            // is a request to end, and ends as it always has
+            if (sig == SIGIOT)
+                exit_after_crash(1);
             exit(1);
+        }
         MCabortscript = True;
         break;
     case SIGFPE:
@@ -2591,25 +2683,154 @@ bool MCS_get_browsers(MCStringRef &r_browsers)
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <spawn.h>
 
+extern char **environ;
+
+// Runs the program argv[0] (found on the PATH) with its input and output
+//   thrown away. With p_wait it waits for it and answers whether it exited
+//   with 0. Without, it leaves it running on its own and answers whether it
+//   started, and false when it is not installed (MCLinuxIsInstalled, as
+//   "which" told before): a short-lived "sh -c" in the middle starts it in
+//   the background and exits at once, so the program is not the engine's
+//   child and leaves nothing to reap. The program and its arguments reach sh
+//   as sh's own arguments ("$@"), never inside the command's text, so no
+//   file name is ever read by a shell. From OpenXTalk-Beyond
+//   (MCLinuxRunProgram), with the check for the program done here.
+static bool MCLinuxIsInstalled(const char *p_program)
+{
+    // As which(1) finds it: an executable regular file in a folder of the PATH
+    const char *t_path = getenv("PATH");
+    if (t_path == NULL)
+        return false;
+    size_t t_program_length = strlen(p_program);
+    while (*t_path != '\0')
+    {
+        const char *t_end = strchr(t_path, ':');
+        size_t t_length = t_end != NULL ? (size_t)(t_end - t_path) : strlen(t_path);
+        char t_file[PATH_MAX];
+        if (t_length > 0 && t_length + 1 + t_program_length < sizeof(t_file))
+        {
+            memcpy(t_file, t_path, t_length);
+            t_file[t_length] = '/';
+            memcpy(t_file + t_length + 1, p_program, t_program_length + 1);
+            struct stat t_stat;
+            if (stat(t_file, &t_stat) == 0 && S_ISREG(t_stat.st_mode) &&
+                access(t_file, X_OK) == 0)
+                return true;
+        }
+        if (t_end == NULL)
+            break;
+        t_path = t_end + 1;
+    }
+    return false;
+}
+
+static bool MCLinuxRunProgram(const char *const *p_argv, bool p_wait)
+{
+    const char *t_args[16];
+    const char *const *t_argv = p_argv;
+    if (!p_wait)
+    {
+        if (!MCLinuxIsInstalled(p_argv[0]))
+            return false;
+        int t_count = 0;
+        t_args[t_count++] = "sh";
+        t_args[t_count++] = "-c";
+        t_args[t_count++] = "\"$@\" & exit 0";
+        t_args[t_count++] = "sh";
+        for (int i = 0; p_argv[i] != NULL; i++)
+        {
+            if (t_count == 15)
+                return false;
+            t_args[t_count++] = p_argv[i];
+        }
+        t_args[t_count] = NULL;
+        t_argv = t_args;
+    }
+
+    posix_spawn_file_actions_t t_actions;
+    if (posix_spawn_file_actions_init(&t_actions) != 0)
+        return false;
+    posix_spawn_file_actions_addopen(&t_actions, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&t_actions, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&t_actions, 2, "/dev/null", O_WRONLY, 0);
+
+    pid_t t_pid = -1;
+    bool t_ok = posix_spawnp(&t_pid, t_argv[0], &t_actions, NULL,
+                             const_cast<char *const *>(t_argv), environ) == 0;
+    posix_spawn_file_actions_destroy(&t_actions);
+    if (!t_ok)
+        return false;
+
+    // The engine reaps only the processes it started with open process,
+    //   each by its own id, so this wait is the only one for this child
+    int t_status = 0;
+    pid_t t_waited;
+    do
+        t_waited = waitpid(t_pid, &t_status, 0);
+    while (t_waited == -1 && errno == EINTR);
+    return t_waited == t_pid && WIFEXITED(t_status) && WEXITSTATUS(t_status) == 0;
+}
+
+// A path as a file: URI's path: every byte but the unreserved ones and "/"
+//   written as %XX (RFC 3986). From OpenXTalk-Beyond.
+static bool MCLinuxPercentEncodePath(const char *p_path, MCAutoArray<char> &r_encoded)
+{
+    static const char s_hex[] = "0123456789ABCDEF";
+    for (const unsigned char *t_byte = (const unsigned char *)p_path; *t_byte != 0; t_byte++)
+    {
+        unsigned char c = *t_byte;
+        bool t_plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                       (c >= '0' && c <= '9') || c == '-' || c == '.' ||
+                       c == '_' || c == '~' || c == '/';
+        if (t_plain)
+        {
+            if (!r_encoded.Push((char)c))
+                return false;
+        }
+        else if (!r_encoded.Push('%') ||
+                 !r_encoded.Push(s_hex[c >> 4]) ||
+                 !r_encoded.Push(s_hex[c & 15]))
+            return false;
+    }
+    return r_encoded.Push('\0');
+}
+
+// "show <path> in finder" (#539). Every program is run directly, with the
+//   path as one argument of its own (MCLinuxRunProgram): the commands used to
+//   go through system() with the path inside double quotes, so a file name
+//   holding a quote, a $ or a backquote ran what followed it as shell
+//   commands (#727). Which file manager is asked, and in what order, is as
+//   before.
 void MCS_show_in_finder(MCExecContext &ctxt, MCStringRef p_path)
 {
     MCAutoStringRefAsSysString t_path_sys;
-    /* UNCHECKED */ t_path_sys.Lock(p_path);
+    if (!t_path_sys.Lock(p_path))
+        return;
 
     const char *t_path = *t_path_sys;
 
-    // Derive the parent directory for fallback
-    char t_parent[PATH_MAX];
-    strncpy(t_parent, t_path, PATH_MAX - 1);
-    t_parent[PATH_MAX - 1] = '\0';
-    char *t_sep = strrchr(t_parent, '/');
-    if (t_sep != nullptr)
-        *t_sep = '\0';
-    else
-        strncpy(t_parent, ".", PATH_MAX - 1);
+    // The path is absolute (show in finder resolves it first), so it can
+    //   never be taken for one of a program's options
+    if (t_path[0] != '/')
+        return;
 
-    char t_cmd[PATH_MAX * 2 + 256];
+    // The folder that holds it, for the file managers that cannot select a
+    //   file: trailing slashes left out, and "/" for a file at the top
+    char t_parent[PATH_MAX];
+    size_t t_length = strlen(t_path);
+    if (t_length >= sizeof(t_parent))
+        return;
+    memcpy(t_parent, t_path, t_length + 1);
+    while (t_length > 1 && t_parent[t_length - 1] == '/')
+        t_parent[--t_length] = '\0';
+    char *t_sep = strrchr(t_parent, '/');
+    if (t_sep == t_parent)
+        t_parent[1] = '\0';
+    else if (t_sep != nullptr)
+        *t_sep = '\0';
 
     // Check the desktop environment first so we can route to the most
     // reliable method per DE before falling back to generic D-Bus.
@@ -2619,59 +2840,62 @@ void MCS_show_in_finder(MCExecContext &ctxt, MCStringRef p_path)
 
     // Cinnamon/MATE: call nemo directly — the D-Bus ShowItems path triggers
     // a "cannot handle 'file' locations" error on some Nemo versions.
-    if ((strcasestr(t_de, "X-Cinnamon") != nullptr || strcasestr(t_de, "MATE") != nullptr)
-        && system("which nemo > /dev/null 2>&1") == 0)
+    if (strcasestr(t_de, "X-Cinnamon") != nullptr || strcasestr(t_de, "MATE") != nullptr)
     {
-        snprintf(t_cmd, sizeof(t_cmd), "nemo \"%s\" > /dev/null 2>&1 &", t_path);
-        if (system(t_cmd) == 0)
+        const char *t_nemo[] = { "nemo", t_path, NULL };
+        if (MCLinuxRunProgram(t_nemo, false))
             return;
     }
 
     // XFCE: Thunar opens the folder but doesn't select the file — best we can do.
-    if (strcasestr(t_de, "XFCE") != nullptr && system("which thunar > /dev/null 2>&1") == 0)
+    if (strcasestr(t_de, "XFCE") != nullptr)
     {
-        snprintf(t_cmd, sizeof(t_cmd), "thunar \"%s\" > /dev/null 2>&1 &", t_parent);
-        if (system(t_cmd) == 0)
+        const char *t_thunar[] = { "thunar", t_parent, NULL };
+        if (MCLinuxRunProgram(t_thunar, false))
             return;
     }
 
     // For GNOME (including Fedora 43+), KDE, and other DEs: use the
     // org.freedesktop.FileManager1 D-Bus interface. Nautilus 43+ dropped
-    // --select so D-Bus is the only reliable way there.
-    // No & — we need the real exit code to know if the call succeeded.
-    if (system("which dbus-send > /dev/null 2>&1") == 0)
+    // --select so D-Bus is the only reliable way there. This one is waited
+    // for: we need the real exit code to know if the call succeeded. The
+    // file goes as a file: URI, its bytes percent-encoded.
+    MCAutoArray<char> t_encoded;
+    if (MCLinuxPercentEncodePath(t_path, t_encoded))
     {
-        snprintf(t_cmd, sizeof(t_cmd),
-            "dbus-send --session --print-reply --reply-timeout=2000 "
-            "--dest=org.freedesktop.FileManager1 "
-            "/org/freedesktop/FileManager1 "
-            "org.freedesktop.FileManager1.ShowItems "
-            "array:string:\"file://%s\" string:\"\" "
-            "> /dev/null 2>&1",
-            t_path);
-        if (system(t_cmd) == 0)
-            return;
+        const char *t_prefix = "array:string:file://";
+        size_t t_prefix_length = strlen(t_prefix);
+        size_t t_encoded_length = strlen(t_encoded.Ptr());
+        MCAutoArray<char> t_items;
+        if (t_items.New(t_prefix_length + t_encoded_length + 1))
+        {
+            memcpy(t_items.Ptr(), t_prefix, t_prefix_length);
+            memcpy(t_items.Ptr() + t_prefix_length, t_encoded.Ptr(), t_encoded_length + 1);
+            const char *t_dbus[] = { "dbus-send", "--session", "--print-reply",
+                "--reply-timeout=2000", "--dest=org.freedesktop.FileManager1",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1.ShowItems",
+                t_items.Ptr(), "string:", NULL };
+            if (MCLinuxRunProgram(t_dbus, true))
+                return;
+        }
     }
 
     // CLI fallback for GNOME/KDE if D-Bus failed.
-    if ((strcasestr(t_de, "GNOME") != nullptr || strcasestr(t_de, "Unity") != nullptr || strcasestr(t_de, "Budgie") != nullptr)
-        && system("which nautilus > /dev/null 2>&1") == 0)
+    if (strcasestr(t_de, "GNOME") != nullptr || strcasestr(t_de, "Unity") != nullptr || strcasestr(t_de, "Budgie") != nullptr)
     {
-        snprintf(t_cmd, sizeof(t_cmd), "nautilus --select \"%s\" > /dev/null 2>&1 &", t_path);
-        if (system(t_cmd) == 0)
+        const char *t_nautilus[] = { "nautilus", "--select", t_path, NULL };
+        if (MCLinuxRunProgram(t_nautilus, false))
             return;
     }
-    else if (strcasestr(t_de, "KDE") != nullptr && system("which dolphin > /dev/null 2>&1") == 0)
+    else if (strcasestr(t_de, "KDE") != nullptr)
     {
-        snprintf(t_cmd, sizeof(t_cmd), "dolphin --select \"%s\" > /dev/null 2>&1 &", t_path);
-        if (system(t_cmd) == 0)
+        const char *t_dolphin[] = { "dolphin", "--select", t_path, NULL };
+        if (MCLinuxRunProgram(t_dolphin, false))
             return;
     }
 
     // Last resort: xdg-open on the parent folder
-    if (system("which xdg-open > /dev/null 2>&1") == 0)
-    {
-        snprintf(t_cmd, sizeof(t_cmd), "xdg-open \"%s\" > /dev/null 2>&1 &", t_parent);
-        system(t_cmd);
-    }
+    const char *t_open[] = { "xdg-open", t_parent, NULL };
+    MCLinuxRunProgram(t_open, false);
 }
