@@ -46,7 +46,7 @@ constant kDockMinPaneHeight = 140
 constant kDockTitleBarHeight = 30
 constant kInspectorPrefix = "revPropertyInspector"
 
-# The Script Editor as a pane (experimental): see "Script Editor" below.
+# The Script Editor as a pane: see "Script Editor" below.
 constant kDockScriptPreference = "ideDockScriptEditor"
 constant kDockScriptPanesStack = "revSEDockPanes"
 # The divider between the Message Box and the script panes, and how much
@@ -1196,6 +1196,12 @@ private command __closeDivider pStack
    if pStack is empty then put kDockDividerStack into pStack
    if there is a stack pStack and the mode of stack pStack is not 0 then
       __lockMessages
+      # Closing the window in front brings the stack being worked on
+      # forward, over the docked Script Editor: put the editor in front
+      # first, so that nothing changes places.
+      if __scriptEditorStack() is not empty and line 1 of the openStacks is pStack then
+         go stack __scriptEditorStack()
+      end if
       close stack pStack
       __unlockMessages
    end if
@@ -1711,7 +1717,7 @@ private function __toolsScriptStack
 end __toolsScriptStack
 
 ################################################################################
-# Script Editor (experimental)
+# Script Editor
 ################################################################################
 
 # The Script Editor can be a pane too. Like the other panes it has a button
