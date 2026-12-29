@@ -41,7 +41,9 @@ Settings of any control inside a layout, one for each direction:
                    itself a layout.
    layoutMinWidth, layoutMaxWidth, layoutMinHeight, layoutMaxHeight
                    limits, in pixels; empty for none
-   layoutIgnore    true to leave the control where it is (a backdrop, say)
+   layoutIgnore    true to leave the control where it is (a backdrop, say).
+                   A layout group that is left out and fits what it holds
+                   is not locked, so that it can be moved by hand
 
 Invisible controls take no room. The order is the layer order.
 
@@ -932,12 +934,21 @@ end tellResized
 -- Give a layout its rect and place what it holds.
 private command arrange pContainer, pRect
    local tPad, tLeft, tTop, tPlan, tKid, tX, tY, i
+   put paddingOf(pContainer) into tPad
    if word 1 of pContainer is "group" then
-      -- a group that is not locked resizes itself around its controls
-      if not the lockLoc of pContainer then set the lockLoc of pContainer to true
+      if leftLoose(pContainer) then
+         -- left out of the layout it is in, to be placed by hand: it is
+         -- not locked, and its margins keep the padding around its controls
+         if the margins of pContainer is not tPad then set the margins of pContainer to tPad
+         if the lockLoc of pContainer then
+            set the lockLoc of pContainer to false
+         end if
+      else if not the lockLoc of pContainer then
+         -- a group that is not locked resizes itself around its controls
+         set the lockLoc of pContainer to true
+      end if
       placeControl pContainer, pRect
    end if
-   put paddingOf(pContainer) into tPad
    put item 1 of pRect + item 1 of tPad into tLeft
    put item 2 of pRect + item 2 of tPad into tTop
    put planOf(pContainer, max(0, item 3 of pRect - item 3 of tPad - tLeft), max(0, item 4 of pRect - item 4 of tPad - tTop)) into tPlan
@@ -951,7 +962,16 @@ private command arrange pContainer, pRect
          placeControl tKid, tX & comma & tY & comma & (tX + tPlan[i]["w"]) & comma & (tY + tPlan[i]["h"])
       end if
    end repeat
+   arrangeLeftOut pContainer
 end arrange
+
+-- true for a layout group that is left out of the layout around it and
+-- fits what it holds: it can be left unlocked, because a group that is not
+-- locked takes that size by itself.
+private function leftLoose pGroup
+   if not (setting(pGroup, "layoutIgnore") is true) then return false
+   return modeOf(pGroup, "Width") is "fit" and modeOf(pGroup, "Height") is "fit"
+end leftLoose
 
 -- A layout that is not inside another one.
 private command arrangeRoot pRoot
@@ -1003,6 +1023,20 @@ private command arrangeRootsIn pOwner
       end if
    end repeat
 end arrangeRootsIn
+
+-- What is left out of a layout stays where it is, and arranges what it holds.
+private command arrangeLeftOut pContainer
+   local tKid
+   repeat for each line tKid in childrenOf(pContainer)
+      if word 1 of tKid is not "group" then next repeat
+      if not (setting(tKid, "layoutIgnore") is true) then next repeat
+      if isContainer(tKid) then
+         arrangeRoot tKid
+      else
+         arrangeRootsIn tKid
+      end if
+   end repeat
+end arrangeLeftOut
 
 private function cardOf pObj
    repeat while word 1 of pObj is not "card"

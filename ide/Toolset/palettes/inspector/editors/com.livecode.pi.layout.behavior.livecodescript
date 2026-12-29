@@ -24,8 +24,13 @@ constant kLabelWidth = 66
 constant kTile = 58
 constant kTileHeight = 62
 constant kMinWidth = 284
+-- the rules the device buttons stand for, widest first
+constant kDeviceRules = "below 1024,below 768,below 480"
 
-local sData      -- what is shown: the array revIDEGetLayout gave
+local sData      -- what is shown: sBase, with the chosen rule's settings over it
+local sBase      -- the array revIDEGetLayout gave
+local sRule      -- the rule being edited ("below 600"); empty: any width
+local sRuleObject -- the object sRule belongs to
 local sMulti     -- several objects are selected
 local sShow      -- the names of the controls to show
 local sHeight    -- the height the shown controls take
@@ -51,6 +56,8 @@ on editorUpdate
    else
       put the editorValue of me into sData
    end if
+   put sData into sBase
+   buildView
    showData
 end editorUpdate
 
@@ -104,6 +111,9 @@ private command fillControls
    if sData["available"] is not true then put true into sShow["noLib"]
    if sData["canContain"] is true then fillContainer
    if sData["inLayout"] is true then fillChild
+   if (sBase["canContain"] is true and sBase["layout"] is not "none") or sBase["inLayout"] is true then
+      if sData["available"] is true then fillRuleBar
+   end if
    if sData["canContain"] is not true and sData["inLayout"] is not true then
       put "This control is not in a layout. Put it in a group and choose Row, Column or Wrap for the group, or select it together with its neighbours to make a layout from them." into field "noneText" of me
       put true into sShow["noneText"]
@@ -144,7 +154,7 @@ end fillSeveral
 private command fillContainer
    local tKind, tSpacing, tSpread, tAlign, tCount, tKinds
    put "none,row,column,wrap" into tKinds
-   if sData["kind"] is "card" then
+   if sData["kind"] is "card" and sRule is empty then
       -- a card: on its Basic pane, behind a tick box that stands for None
       set the hilite of button "responsive" of me to (sData["layout"] is not "none")
       put true into sShow["responsive"]
@@ -195,15 +205,6 @@ private command fillContainer
    put true into sShow["alignGrid"]
    put true into sShow["alignName"]
 
-   if sData["layoutRules"] is not empty then
-      put the number of lines of sData["layoutRules"] into tCount
-      if tCount is 1 then
-         put "1 rule for other window widths, set by script (the layoutRules property)." into field "rulesNote" of me
-      else
-         put tCount && "rules for other window widths, set by script (the layoutRules property)." into field "rulesNote" of me
-      end if
-      put true into sShow["rulesNote"]
-   end if
    if sData["isRoot"] is true then fillOwnSize
 end fillContainer
 
@@ -407,6 +408,20 @@ private command placeControls
       placeInRow "responsive", tLeft, tY
       add kRowHeight to tY
    end if
+   if sShow["dev any"] is true then
+      put tLeft into tX
+      repeat for each item tKind in "narrow,medium,wide,any"
+         set the topLeft of group ("dev" && tKind) of me to tX, tY
+         add 68 to tX
+      end repeat
+      add 62 to tY
+      if sShow["ruleNote"] is true then placeText "ruleNote", tLeft, tY, tWidth
+      if sShow["removeRule"] is true then
+         set the topLeft of button "removeRule" of me to tLeft, tY
+         add the height of button "removeRule" of me + 6 to tY
+      end if
+      add 4 to tY
+   end if
    if sShow["hdrA"] is true then
       set the width of field "hdrA" of me to tWidth
       set the topLeft of field "hdrA" of me to tLeft, tY
@@ -495,7 +510,8 @@ end placeInRow
 
 -- A paragraph across the editor; pY moves past it.
 private command placeText pName, pX, @pY, pWidth
-   set the width of field pName of me to pWidth
+   -- kept clear of the inspector's scrollbar, which lies over the right edge
+   set the width of field pName of me to pWidth - 16
    set the height of field pName of me to the formattedHeight of field pName of me + 4
    set the topLeft of field pName of me to pX, pY
    add the height of field pName of me + 6 to pY
@@ -517,6 +533,10 @@ on mouseUp pButton
    end repeat
    put the short name of tPart into tPart
 
+   if tPart begins with "dev " then
+      chooseDevice word 2 of tPart
+      exit mouseUp
+   end if
    if tPart begins with "tile " then
       applySetting "layout", word 2 of tPart
       exit mouseUp
@@ -560,6 +580,9 @@ on mouseUp pButton
          break
       case "makeLayout"
          revIDELayoutFromSelection
+         break
+      case "removeRule"
+         removeRule
          break
       default
          pass mouseUp
@@ -612,7 +635,6 @@ private command commitField pName
          applySetting "layoutSpacing", tText
          break
       case "padding"
-         if tText is "0" then put empty into tText
          applySetting "layoutPadding", tText
          break
       case "wValue"
@@ -664,7 +686,12 @@ private command applySetting pName, pValue
       showData
       exit applySetting
    end if
-   put pValue into tChange[pName]
+   if sRule is empty then
+      put pValue into tChange[pName]
+   else
+      -- into the rule: "none" there is a real setting, empty takes it out
+      put rulesWith(sRule, pName, pValue) into tChange["layoutRules"]
+   end if
    set the editorValue["set"] of me to tChange
    updateProperty
    refreshFromObject
@@ -676,7 +703,272 @@ private command refreshFromObject
    put sData["object"] into tObject
    if tObject is empty then exit refreshFromObject
    if not exists(tObject) then exit refreshFromObject
-   put revIDEGetLayout(tObject) into sData
-   set the editorValue of me to sData
+   put revIDEGetLayout(tObject) into sBase
+   set the editorValue of me to sBase
+   buildView
    showData
 end refreshFromObject
+
+-- ---------------------------------------------------------------------------
+-- Rules: settings that apply to some window widths only. A rule is one line
+-- of the layoutRules, "below 600: layout=column; layoutSpacing=4". While one
+-- is chosen in the menu the controls show the object's settings with the
+-- rule's over them, and what is changed goes into the rule.
+
+private command buildView
+   local tSettings, tName, tHead
+   put sBase into sData
+   if sBase is not an array then
+      put empty into sRule
+      exit buildView
+   end if
+   -- the width being worked on belongs to the stack, so that it stays
+   -- while one control after another is selected
+   set the itemDelimiter to tab
+   put item 1 of the cREVGeneral["layoutPreview"] of previewStack() into sRule
+   set the itemDelimiter to comma
+   if sRule is not among the items of kDeviceRules then put empty into sRule
+   if sRule is empty then exit buildView
+   -- a narrower device starts from what the wider ones have
+   repeat for each item tHead in kDeviceRules
+      put ruleSettings(tHead) into tSettings
+      repeat for each key tName in tSettings
+         if tName is "order" then next repeat
+         put tSettings[tName] into sData[tName]
+      end repeat
+      if tHead is sRule then exit repeat
+   end repeat
+end buildView
+
+-- "below 600" from a line of the rules
+private function ruleHead pLine
+   local tColon, tHead
+   put offset(":", pLine) into tColon
+   if tColon is 0 then return empty
+   put char 1 to tColon - 1 of pLine into tHead
+   return toLower(word 1 of tHead) && word 2 of tHead
+end ruleHead
+
+-- The settings of a rule by name, and their names in order in ["order"].
+private function ruleSettings pRule
+   local tLine, tBody, tPair, tEq, tName, tSettings, tValue
+   repeat for each line tLine in sBase["layoutRules"]
+      if ruleHead(tLine) is not pRule then next repeat
+      put char offset(":", tLine) + 1 to -1 of tLine into tBody
+      replace ";" with return in tBody
+      repeat for each line tPair in tBody
+         put offset("=", tPair) into tEq
+         if tEq is 0 then next repeat
+         put char 1 to tEq - 1 of tPair into tName
+         put word 1 of tName into tName
+         if tName is empty then next repeat
+         if tName is not among the lines of tSettings["order"] then put tName & return after tSettings["order"]
+         put char tEq + 1 to -1 of tPair into tValue
+         put word 1 to -1 of tValue into tSettings[tName]
+      end repeat
+   end repeat
+   return tSettings
+end ruleSettings
+
+-- The rules with one setting of a rule changed (empty: taken out), or with
+-- pName empty the rules without that rule.
+private function rulesWith pRule, pName, pValue
+   local tSettings, tLine, tOut, tNew, tName, tPlaced
+   put ruleSettings(pRule) into tSettings
+   if pName is not empty then
+      if pValue is empty then
+         delete variable tSettings[pName]
+      else
+         if pName is not among the lines of tSettings["order"] then put pName & return after tSettings["order"]
+         put pValue into tSettings[pName]
+      end if
+      repeat for each line tName in tSettings["order"]
+         if tName is not among the keys of tSettings then next repeat
+         if tNew is not empty then put "; " after tNew
+         put tName & "=" & tSettings[tName] after tNew
+      end repeat
+      if tNew is not empty then put pRule & ": " before tNew
+   end if
+   put false into tPlaced
+   repeat for each line tLine in sBase["layoutRules"]
+      if word 1 of tLine is empty then next repeat
+      if ruleHead(tLine) is pRule then
+         if not tPlaced and tNew is not empty then put tNew & return after tOut
+         put true into tPlaced
+      else
+         put tLine & return after tOut
+      end if
+   end repeat
+   if not tPlaced and tNew is not empty then put tNew & return after tOut
+   if tOut is not empty then delete the last char of tOut
+   sort lines of tOut descending numeric by layoutRuleRank(each)
+   return tOut
+end rulesWith
+
+-- The rule of a width button: narrow, medium, wide; empty for "any", which
+-- is the object's own settings. (They are plain widths, not devices: the
+-- engine does not aim at phones and tablets for now.)
+private function deviceRule pDevice
+   switch pDevice
+      case "wide"
+         return item 1 of kDeviceRules
+      case "medium"
+         return item 2 of kDeviceRules
+      case "narrow"
+         return item 3 of kDeviceRules
+   end switch
+   return empty
+end deviceRule
+
+private function deviceName pDevice
+   switch pDevice
+      case "wide"
+         return "Wide"
+      case "medium"
+         return "Medium"
+      case "narrow"
+         return "Narrow"
+   end switch
+   return "Any width"
+end deviceName
+
+-- Rules sort widest first, so that a narrower device's settings come after
+-- and win; the ones that are not a device's (made by script) stay in front.
+function layoutRuleRank pLine
+   local tHead
+   put ruleHead(pLine) into tHead
+   if tHead is not among the items of kDeviceRules then return 100000
+   return word 2 of tHead
+end layoutRuleRank
+
+private function windowWidth
+   local tObject
+   put sBase["object"] into tObject
+   repeat while word 1 of tObject is not among the items of "card,stack"
+      put the long id of the owner of tObject into tObject
+   end repeat
+   return the width of tObject
+end windowWidth
+
+private command fillRuleBar
+   local tDevice, tRule, tTile, tOn, tHas, tColor, tNow, tText, tLine, tOthers
+   repeat for each item tDevice in "narrow,medium,wide,any"
+      put deviceRule(tDevice) into tRule
+      put the long id of group ("dev" && tDevice) of me into tTile
+      put (tRule is sRule) into tOn
+      put false into tHas
+      if tRule is not empty then put (the keys of ruleSettings(tRule) is not empty) into tHas
+      if tOn then
+         set the backgroundColor of graphic "pill" of tTile to chosenColor()
+         put "255,255,255" into tColor
+      else
+         set the backgroundColor of graphic "pill" of tTile to the effective backgroundColor of me
+         put kGray into tColor
+      end if
+      set the foregroundColor of graphic "body" of tTile to tColor
+      if tOn then
+         set the textStyle of button "cap1" of tTile to "bold"
+      else
+         set the textStyle of button "cap1" of tTile to empty
+      end if
+      set the backgroundColor of graphic "dot" of tTile to tColor
+      set the visible of graphic "dot" of tTile to tHas
+      if tRule is empty then
+         set the tooltip of tTile to "Any width: the settings for a window of any width, which the others start from. Gives the window back the width it had."
+      else
+         set the tooltip of tTile to deviceName(tDevice) & ": settings for a window under" && word 2 of tRule && "wide. Makes the window that narrow, to show them. A dot marks a width that has settings of its own."
+      end if
+      put true into sShow["dev" && tDevice]
+   end repeat
+   if sRule is empty then
+      repeat for each line tLine in sBase["layoutRules"]
+         if word 1 of tLine is empty then next repeat
+         if ruleHead(tLine) is not among the items of kDeviceRules then add 1 to tOthers
+      end repeat
+      if tOthers > 0 then
+         put "There are also rules for other window widths, made by script (the layoutRules property)." into field "ruleNote" of me
+         put true into sShow["ruleNote"]
+      end if
+      exit fillRuleBar
+   end if
+   put windowWidth() into tNow
+   repeat for each item tDevice in "narrow,medium,wide"
+      if deviceRule(tDevice) is sRule then put deviceName(tDevice) into tText
+   end repeat
+   put ": what is changed below applies only while the window is under" && word 2 of sRule && "wide; the rest is as on the wider ones." after tText
+   if tNow < word 2 of sRule then
+      put " The window is" && tNow && "wide now, so it shows." after tText
+   else
+      put " The window is" && tNow && "wide now, so it does not show yet." after tText
+   end if
+   put tText into field "ruleNote" of me
+   put true into sShow["ruleNote"]
+   if the keys of ruleSettings(sRule) is not empty then
+      set the label of button "removeRule" of me to "Clear this width's settings"
+      set the width of button "removeRule" of me to the formattedWidth of button "removeRule" of me + 16
+      set the tooltip of button "removeRule" of me to "Take out the settings made for this width, so that it is as the wider ones again."
+      put true into sShow["removeRule"]
+   end if
+end fillRuleBar
+
+-- The stack the object is in.
+private function previewStack
+   local tObject
+   put sBase["object"] into tObject
+   repeat while word 1 of tObject is not "stack"
+      put the long id of the owner of tObject into tObject
+   end repeat
+   return tObject
+end previewStack
+
+-- Choosing a width makes the window that wide, so that what is changed
+-- shows; "any" gives it back the width it had. What was chosen and the
+-- width to go back to are kept with the stack.
+private command chooseDevice pDevice
+   local tStack, tRule, tWas, tOriginal, tWidth, tRect
+   if sBase is not an array then exit chooseDevice
+   put previewStack() into tStack
+   put deviceRule(pDevice) into tRule
+   put the cREVGeneral["layoutPreview"] of tStack into tWas
+   set the itemDelimiter to tab
+   put item 2 of tWas into tOriginal
+   set the itemDelimiter to comma
+   if tRule is empty then
+      put tOriginal into tWidth
+      set the cREVGeneral["layoutPreview"] of tStack to empty
+   else
+      if tOriginal is not an integer then put the width of tStack into tOriginal
+      set the cREVGeneral["layoutPreview"] of tStack to tRule & tab & tOriginal
+      switch pDevice
+         case "narrow"
+            put 400 into tWidth
+            break
+         case "medium"
+            put 640 into tWidth
+            break
+         default
+            put 900 into tWidth
+      end switch
+   end if
+   if tWidth is an integer and tWidth > 0 and tWidth is not the width of tStack then
+      -- from its left edge, which stays where it is
+      put the rect of tStack into tRect
+      put item 1 of tRect + tWidth into item 3 of tRect
+      set the rect of tStack to tRect
+   end if
+   refreshFromObject
+end chooseDevice
+
+private command removeRule
+   local tChange
+   if sRule is empty then exit removeRule
+   put rulesWith(sRule, empty, empty) into tChange["layoutRules"]
+   if tChange["layoutRules"] is sBase["layoutRules"] then
+      buildView
+      showData
+      exit removeRule
+   end if
+   set the editorValue["set"] of me to tChange
+   updateProperty
+   refreshFromObject
+end removeRule

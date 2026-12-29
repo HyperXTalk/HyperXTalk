@@ -15352,6 +15352,14 @@ on revIDESetLayout pObject, pProperty, pValue
       end try
    end repeat
    if tRestore then __layoutPutBack pObject
+   # Left out of the layout, to be placed by hand: it must not be locked.
+   # (A group that is itself a layout is seen to by the library, which
+   # keeps it locked if it has a size that it would lose.)
+   if pValue["set"]["layoutIgnore"] is true and word 1 of pObject is not "card" then
+      if the layout of pObject is not among the items of "row,column,wrap" and the lockLoc of pObject then
+         set the lockLoc of pObject to false
+      end if
+   end if
 end revIDESetLayout
 
 private command __layoutRemember pCard
