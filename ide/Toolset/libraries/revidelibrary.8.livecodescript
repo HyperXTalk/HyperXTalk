@@ -15261,6 +15261,8 @@ function revIDEGetLayout pObject, pProperty
    put word 1 of pObject into tValue["kind"]
    put revIDELayoutAvailable() into tValue["available"]
    put the customProperties of pObject into tProps
+   # rules for window widths can belong to any object, a plain control too
+   put tProps["layoutRules"] into tValue["layoutRules"]
 
    put tValue["kind"] is among the items of "group,card" into tValue["canContain"]
    if tValue["canContain"] then

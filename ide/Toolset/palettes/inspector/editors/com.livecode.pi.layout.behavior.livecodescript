@@ -31,6 +31,13 @@ local sData      -- what is shown: sBase, with the chosen rule's settings over i
 local sBase      -- the array revIDEGetLayout gave
 local sRule      -- the rule being edited ("below 600"); empty: any width
 local sRuleObject -- the object sRule belongs to
+local sRulesText -- the layoutRules the rule handlers read
+local sObjects   -- several selected: their long ids
+local sBases     -- several selected: what revIDEGetLayout gave for each
+local sSame      -- several selected: they are controls of one layout
+
+constant kMixed = "(mixed)"
+constant kChildProps = "layoutWidth,layoutHeight,layoutMinWidth,layoutMaxWidth,layoutMinHeight,layoutMaxHeight,layoutIgnore"
 local sMulti     -- several objects are selected
 local sShow      -- the names of the controls to show
 local sHeight    -- the height the shown controls take
@@ -52,14 +59,41 @@ end editorInitialize
 on editorUpdate
    put (the editorConflicted of me is true) into sMulti
    if sMulti then
-      put empty into sData
+      loadSeveral
    else
-      put the editorValue of me into sData
+      put the editorValue of me into sBase
    end if
-   put sData into sBase
    buildView
    showData
 end editorUpdate
+
+-- Several objects are selected. If they are controls of one layout, their
+-- settings in it are shown and changed together.
+private command loadSeveral
+   local tObject, tCount, tOwner
+   put revIDESelectedObjects() into sObjects
+   put empty into sBases
+   put empty into sBase
+   put true into sSame
+   put 0 into tCount
+   repeat for each line tObject in sObjects
+      if word 1 of tObject is among the items of "card,stack" then
+         put false into sSame
+         exit repeat
+      end if
+      add 1 to tCount
+      put revIDEGetLayout(tObject) into sBases[tCount]
+      if sBases[tCount]["inLayout"] is not true then put false into sSame
+      if tCount is 1 then
+         put sBases[1]["owner"] into tOwner
+      else if sBases[tCount]["owner"] is not tOwner then
+         put false into sSame
+      end if
+      if not sSame then exit repeat
+   end repeat
+   if tCount < 2 then put false into sSame
+   if sSame then put sBases[1] into sBase
+end loadSeveral
 
 on editorResize
    lock screen
@@ -103,7 +137,7 @@ end layoutEditorHeightChanged
 
 private command fillControls
    put empty into sShow
-   if sMulti then
+   if sMulti and not sSame then
       fillSeveral
       exit fillControls
    end if
@@ -234,20 +268,30 @@ end fillOwnSize
 
 private command fillChild
    local tName
-   put "Inside" && sData["ownerName"] && "(" & sData["ownerLayout"] & ")" into field "hdrB" of me
+   if sMulti then
+      put the number of lines of sObjects && "controls inside" && sData["ownerName"] && "(" & sData["ownerLayout"] & ")" into field "hdrB" of me
+   else
+      put "Inside" && sData["ownerName"] && "(" & sData["ownerLayout"] & ")" into field "hdrB" of me
+   end if
    put true into sShow["hdrB"]
    fillSize "w", "layoutWidth", "width"
    fillSize "h", "layoutHeight", "height"
 
-   put sData["layoutMinWidth"] into field "minW" of me
-   put sData["layoutMinHeight"] into field "minH" of me
-   put sData["layoutMaxWidth"] into field "maxW" of me
-   put sData["layoutMaxHeight"] into field "maxH" of me
+   put shown(sData["layoutMinWidth"]) into field "minW" of me
+   put shown(sData["layoutMinHeight"]) into field "minH" of me
+   put shown(sData["layoutMaxWidth"]) into field "maxW" of me
+   put shown(sData["layoutMaxHeight"]) into field "maxH" of me
    repeat for each item tName in "lblMin,minW,minX,minH,minHint,lblMax,maxW,maxX,maxH,ignore"
       put true into sShow[tName]
    end repeat
 
    set the hilite of button "ignore" of me to (sData["layoutIgnore"] is true)
+   if sMulti then
+      set the label of button "ignore" of me to "Leave these out of the layout"
+   else
+      set the label of button "ignore" of me to "Leave out of the layout"
+   end if
+   set the width of button "ignore" of me to the formattedWidth of button "ignore" of me + 8
    if sData["index"] > 0 then
       put sData["index"] && "of" && sData["count"] into field "orderPos" of me
       set the enabled of button "earlier" of me to (sData["index"] > 1)
@@ -262,10 +306,24 @@ private command fillChild
    end if
 end fillChild
 
+-- A setting as a field shows it: nothing where the selected controls differ.
+private function shown pValue
+   if pValue is kMixed then return empty
+   return pValue
+end shown
+
 -- One of the two size rows: the menu, and a number for Fixed and Fill.
 private command fillSize pPrefix, pProperty, pSizeKey
    local tValue, tMode, tMenu, tField, tUnit
    put sData[pProperty] into tValue
+   if tValue is kMixed then
+      -- the selected controls differ: the menu says so until one is chosen
+      set the menuHistory of button (pPrefix & "Mode") of me to 1
+      set the label of button (pPrefix & "Mode") of me to "Mixed"
+      put true into sShow["lbl" & toUpper(pPrefix)]
+      put true into sShow[pPrefix & "Mode"]
+      exit fillSize
+   end if
    put sizeMode(tValue) into tMode
    put pPrefix & "Mode" into tMenu
    put pPrefix & "Value" into tField
@@ -681,9 +739,14 @@ end commitSize
 private command applySetting pName, pValue
    local tChange
    if sData is not an array then exit applySetting
-   if sData[pName] is pValue then
+   if sData[pName] is pValue or (sData[pName] is kMixed and pValue is empty) then
       -- nothing to change; put back what a field showed before the edit
       showData
+      exit applySetting
+   end if
+   if sMulti and sRule is not empty then
+      -- each control has rules of its own, so each gets its own change
+      applyToEach pName, pValue
       exit applySetting
    end if
    if sRule is empty then
@@ -697,8 +760,28 @@ private command applySetting pName, pValue
    refreshFromObject
 end applySetting
 
+-- Several controls and a width chosen: the setting goes into that rule of
+-- each of them (pName empty: the rule is taken out of each).
+private command applyToEach pName, pValue
+   local tObject, tChange
+   repeat for each line tObject in sObjects
+      if not exists(tObject) then next repeat
+      put the layoutRules of tObject into sRulesText
+      put empty into tChange
+      put rulesWith(sRule, pName, pValue) into tChange["set"]["layoutRules"]
+      revIDESetLayout tObject, "layout", tChange
+   end repeat
+   refreshFromObject
+end applyToEach
+
 private command refreshFromObject
    local tObject
+   if sMulti then
+      loadSeveral
+      buildView
+      showData
+      exit refreshFromObject
+   end if
    if sData is not an array then exit refreshFromObject
    put sData["object"] into tObject
    if tObject is empty then exit refreshFromObject
@@ -716,8 +799,9 @@ end refreshFromObject
 -- rule's over them, and what is changed goes into the rule.
 
 private command buildView
-   local tSettings, tName, tHead
+   local tView, tName, i
    put sBase into sData
+   put sBase["layoutRules"] into sRulesText
    if sBase is not an array then
       put empty into sRule
       exit buildView
@@ -728,17 +812,39 @@ private command buildView
    put item 1 of the cREVGeneral["layoutPreview"] of previewStack() into sRule
    set the itemDelimiter to comma
    if sRule is not among the items of kDeviceRules then put empty into sRule
-   if sRule is empty then exit buildView
-   -- a narrower device starts from what the wider ones have
+   put viewOf(sBase) into sData
+   if sMulti and sSame then
+      -- several controls: a setting they do not share shows as mixed
+      repeat with i = 2 to the number of lines of the keys of sBases
+         put viewOf(sBases[i]) into tView
+         repeat for each item tName in kChildProps
+            if tView[tName] is not sData[tName] then put kMixed into sData[tName]
+         end repeat
+      end repeat
+      put false into sData["canContain"]
+      put false into sData["isRoot"]
+      put 0 into sData["index"]
+   end if
+   put sBase["layoutRules"] into sRulesText
+end buildView
+
+-- What one object's settings are at the chosen width: its own, with the
+-- rules for that width and the wider ones over them.
+private function viewOf pBase
+   local tSettings, tName, tHead
+   if sRule is empty then return pBase
+   put pBase["layoutRules"] into sRulesText
+   -- a narrower width starts from what the wider ones have
    repeat for each item tHead in kDeviceRules
       put ruleSettings(tHead) into tSettings
       repeat for each key tName in tSettings
          if tName is "order" then next repeat
-         put tSettings[tName] into sData[tName]
+         put tSettings[tName] into pBase[tName]
       end repeat
       if tHead is sRule then exit repeat
    end repeat
-end buildView
+   return pBase
+end viewOf
 
 -- "below 600" from a line of the rules
 private function ruleHead pLine
@@ -752,7 +858,7 @@ end ruleHead
 -- The settings of a rule by name, and their names in order in ["order"].
 private function ruleSettings pRule
    local tLine, tBody, tPair, tEq, tName, tSettings, tValue
-   repeat for each line tLine in sBase["layoutRules"]
+   repeat for each line tLine in sRulesText
       if ruleHead(tLine) is not pRule then next repeat
       put char offset(":", tLine) + 1 to -1 of tLine into tBody
       replace ";" with return in tBody
@@ -790,7 +896,7 @@ private function rulesWith pRule, pName, pValue
       if tNew is not empty then put pRule & ": " before tNew
    end if
    put false into tPlaced
-   repeat for each line tLine in sBase["layoutRules"]
+   repeat for each line tLine in sRulesText
       if word 1 of tLine is empty then next repeat
       if ruleHead(tLine) is pRule then
          if not tPlaced and tNew is not empty then put tNew & return after tOut
@@ -962,6 +1068,10 @@ end chooseDevice
 private command removeRule
    local tChange
    if sRule is empty then exit removeRule
+   if sMulti then
+      applyToEach empty, empty
+      exit removeRule
+   end if
    put rulesWith(sRule, empty, empty) into tChange["layoutRules"]
    if tChange["layoutRules"] is sBase["layoutRules"] then
       buildView

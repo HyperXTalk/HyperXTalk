@@ -23,7 +23,8 @@ Settings of the container (a group or a card):
                    "auto" to spread the controls over the space there is
                    (default 8)
    layoutPadding   the space kept free inside the edges: a number,
-                   "across,down" or "left,top,right,bottom" (default 0)
+                   "across,down" or "left,top,right,bottom" (default 10,
+                   and 0 for a layout inside another layout)
    layoutAlign     where the controls sit when there is room to spare:
                    topLeft, top, topRight, left, center, right, bottomLeft,
                    bottom or bottomRight (default topLeft)
@@ -123,6 +124,225 @@ changes. Each control says how wide and tall it is with its layoutWidth
 and layoutHeight: fixed, a number of pixels, fit or fill. The settings are
 custom properties, and the inspector's Layout tab edits them.
 
+Name: layout
+
+Type: property
+
+Syntax: set the layout of <object> to <kind>
+
+Summary: Makes a group or a card place the controls it holds
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+object: A group or a card.
+kind (enum): How the controls are placed.
+
+- "row": side by side, from left to right
+- "column": one under the other
+- "wrap": side by side, starting a new line when the line is full
+- "none": not a layout (the same as empty)
+
+Example:
+set the layout of group "toolbar" to "row"
+
+Example:
+set the layout of this card to "column"
+
+Description:
+A group or a card with a <layout> places its controls in layer order, and
+places them again when the window is resized or a setting changes.
+Invisible controls take no room.
+
+Layouts nest. A layout group that is not inside another layout keeps its
+top left corner, and is locked so that it keeps the size the layout gives
+it. A card with a layout covers the whole window.
+
+References: layoutSpacing (property), layoutPadding (property), layoutAlign (property), layoutWidth (property), layoutRules (property)
+
+Name: layoutSpacing
+
+Type: property
+
+Syntax: set the layoutSpacing of <object> to <gap>
+
+Summary: The gap between the controls of a layout
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+object: A group or a card that is a layout.
+gap: A number of pixels, two numbers "across,down", or "auto" to share the spare room out between the controls. 8 when empty.
+
+Example:
+set the layoutSpacing of group "toolbar" to 12
+
+Example:
+set the layoutSpacing of group "toolbar" to "auto"
+
+References: layout (property), layoutPadding (property)
+
+Name: layoutPadding
+
+Type: property
+
+Syntax: set the layoutPadding of <object> to <padding>
+
+Summary: The space a layout keeps free inside its edges
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+object: A group or a card that is a layout.
+padding: One number, two numbers "across,down" or four "left,top,right,bottom", in pixels.
+
+Example:
+set the layoutPadding of this card to 20
+
+Description:
+When empty the padding is 10, and 0 for a layout inside another layout, so
+that what it holds lines up with its neighbours. Set it to 0 for none.
+
+References: layout (property), layoutSpacing (property)
+
+Name: layoutAlign
+
+Type: property
+
+Syntax: set the layoutAlign of <object> to <place>
+
+Summary: Where the controls of a layout sit when there is room to spare
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+object: A group or a card that is a layout.
+place (enum): One of topLeft, top, topRight, left, center, right, bottomLeft, bottom and bottomRight. topLeft when empty.
+
+Example:
+set the layoutAlign of group "buttons" to "right"
+
+References: layout (property)
+
+Name: layoutWidth
+
+Type: property
+
+Syntax: set the layoutWidth of <control> to <size>
+
+Summary: How wide a control is in its layout
+
+Synonyms: layoutHeight
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+control: A control inside a layout, or a layout group.
+size: One of the following.
+
+- "fixed": the width it has
+- a number: that many pixels
+- "fit": as wide as its contents need
+- "fill": the room that is left. Several controls share it equally, or by weight: "fill 2" takes twice as much as "fill"
+
+Example:
+set the layoutWidth of field "search" to "fill"
+
+Example:
+set the layoutHeight of group "list" to "fill 2"
+
+Description:
+<layoutHeight> is the same for the height. When empty a control is fixed,
+and a group that is itself a layout fits what it holds.
+
+A control that fills is never squeezed to nothing: where there is no room
+to share it keeps its <layoutMinWidth>, or without one a size of its own.
+For a layout group that is not inside another layout, fill means from edge
+to edge of the card.
+
+A control the layout resizes is sent resizeControl.
+
+References: layoutMinWidth (property), layoutIgnore (property), layout (property)
+
+Name: layoutMinWidth
+
+Type: property
+
+Syntax: set the layoutMinWidth of <control> to <pixels>
+
+Summary: The least width a layout gives a control
+
+Synonyms: layoutMaxWidth, layoutMinHeight, layoutMaxHeight
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+control: A control inside a layout, or a layout group.
+pixels: A number of pixels; empty for no limit.
+
+Example:
+set the layoutMinWidth of field "search" to 120
+set the layoutMaxWidth of field "search" to 400
+
+Description:
+<layoutMaxWidth> is the most, and <layoutMinHeight> and <layoutMaxHeight>
+are the same for the height.
+
+References: layoutWidth (property)
+
+Name: layoutIgnore
+
+Type: property
+
+Syntax: set the layoutIgnore of <control> to {true | false}
+
+Summary: Leaves a control out of the layout it is in
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+control: A control inside a layout.
+
+Example:
+set the layoutIgnore of graphic "backdrop" to true
+
+Description:
+A control that is left out takes no room in the layout and stays where it
+is put. A layout group that is left out still places its own controls; if
+it fits what it holds it is not locked, so that it can be moved by hand.
+
+References: layout (property), layoutDropped (command)
+
+Name: layoutRules
+
+Type: property
+
+Syntax: set the layoutRules of <object> to <rules>
+
+Summary: Settings that apply to some window widths only
+
+Associations: com.hyperxtalk.library.hxtlayout
+
+Parameters:
+object: A layout, or a control inside one.
+rules: One rule to a line: "below" or "above" and a width in pixels, a colon, then settings as name=value separated by semicolons.
+
+Example:
+set the layoutRules of group "main" to "below 600: layout=column; layoutSpacing=4"
+
+Description:
+The width is the window's. "below 600" is a window narrower than 600
+pixels, "above 600" is 600 or more. While a rule applies its settings
+replace the object's own; of two rules that apply, the later line wins.
+
+The Narrow, Medium and Wide buttons of the inspector's Layout tab edit the
+rules "below 480", "below 768" and "below 1024".
+
+Give a control a number as its <layoutWidth>, not "fixed", if a rule
+changes it, so that it has a size to go back to.
+
+References: layout (property), layoutWidth (property)
+
 */
 
 local sJoined
@@ -149,6 +369,19 @@ constant kDefaultPadding = 10
 constant kOwnWidth = 40
 constant kOwnHeight = 20
 
+/**
+Summary: The version of the layout library
+
+Syntax: layoutVersion()
+
+Returns: The version as a string, such as "0.1.0".
+
+Example:
+put layoutVersion() into field "about"
+
+Description:
+Use it to check that the library is loaded and which version it is.
+*/
 function layoutVersion
    return "0.1.0"
 end layoutVersion
@@ -1052,6 +1285,37 @@ private command startPass pCard
    put the width of pCard into sCardW
 end startPass
 
+/**
+Summary: Places the controls of every layout on a card again
+
+Syntax: layoutRefresh [<pObject>]
+
+Parameters:
+pObject: A card, or any control or group on it. This card of the defaultStack when empty.
+
+Example:
+put "A much longer label" into field "title"
+layoutRefresh the long id of field "title"
+
+Example:
+lock messages
+set the layoutSpacing of group "toolbar" to 4
+set the layoutPadding of group "toolbar" to 12
+unlock messages
+layoutRefresh
+
+Description:
+The library places a layout's controls by itself when the window is
+resized, when a card opens, when a control is moved or resized and when a
+layout property is set. Call <layoutRefresh> after a change it is not told
+about: text that changed, controls made, deleted, shown or hidden, or
+properties set while messages were locked.
+
+A stack that handles resizeStack or preOpenCard itself must pass the
+message, or call <layoutRefresh> there.
+
+References: layout (property), layoutGroupControls (command)
+*/
 command layoutRefresh pObject
    local tCard, tWas, tError, tResized
    if sBusy is true then exit layoutRefresh
@@ -1128,6 +1392,25 @@ end moveControl
 
 -- A control was dragged: if it is in a layout, where it was dropped decides
 -- its new place in the order.
+/**
+Summary: Gives a dragged control its place in the order of its layout
+
+Syntax: layoutDropped <pControl>
+
+Parameters:
+pControl: The control that was moved.
+
+Example:
+layoutDropped the long id of button "Save"
+
+Description:
+The library calls <layoutDropped> itself when a control inside a layout is
+moved with the pointer tool: where it was dropped decides its new place in
+the order, and the layout is placed again. A control that is left out of
+its layout (<layoutIgnore>) stays where it was put.
+
+References: layoutIgnore (property), layoutRefresh (command)
+*/
 command layoutDropped pControl
    local tOwner, tKind, tKids, tKid, tRect, tX, tY, tGoesBefore, tBefore, tLast, tWas
    put the long id of pControl into pControl
@@ -1172,11 +1455,52 @@ end layoutDropped
 -- ---------------------------------------------------------------------------
 -- Making a layout out of controls arranged by hand
 
+/**
+Summary: Turns the selected controls into a layout
+
+Syntax: layoutSelection [<pKind>]
+
+Parameters:
+pKind: row, column or wrap. Worked out from where the controls are when empty.
+
+The result: The long id of the new group.
+
+Example:
+layoutSelection "row"
+
+Description:
+The same as <layoutGroupControls> for the selected objects.
+
+References: layoutGroupControls (command)
+*/
 command layoutSelection pKind
    layoutGroupControls the selectedObjects, pKind
    return the result
 end layoutSelection
 
+/**
+Summary: Turns controls arranged by hand into a layout
+
+Syntax: layoutGroupControls <pControls> [, <pKind>]
+
+Parameters:
+pControls: The controls, one reference to a line. They must all be in the same group or on the same card.
+pKind: row, column or wrap. Worked out from where the controls are when empty.
+
+The result: The long id of the new group.
+
+Example:
+layoutGroupControls the long id of button "OK" & return & the long id of button "Cancel"
+put the result into tButtons
+set the layoutAlign of tButtons to "right"
+
+Description:
+The controls are put in a new group, which becomes a layout. Their order,
+the gap between them and their alignment are taken from where they are, so
+that nothing moves. The group is named Row, Column or Wrap.
+
+References: layout (property), layoutSelection (command)
+*/
 command layoutGroupControls pControls, pKind
    local tList, tControl, tOwner, tRect, tBounds, tCount, tTallest
    local tLowestTop, tHighestBottom, tRightmostLeft, tLeftmostRight
