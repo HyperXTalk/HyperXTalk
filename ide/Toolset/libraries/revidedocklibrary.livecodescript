@@ -55,7 +55,7 @@ constant kDockScriptPanesHiddenPreference = "ideDockScriptPanesHidden"
 constant kDockStripDividerStack = "revIDEDockDividerStrip"
 constant kDockStripPreference = "ideDockStripSplit"
 constant kDockMinStripPane = 220
-constant kDockScriptPanesHeight = 135
+constant kDockScriptPanesHeight = 109
 
 constant kToolbarGroup = "dockTools"
 constant kToolbarButtonHeight = 43
@@ -942,12 +942,12 @@ private command __layout
    put tBottom into tWellBottom
    if tHasBox or tHasPanes then
       local tBoxHeight, tBoxTop, tBoxDividerTop, tBoxRight, tPanesLeft
-      if tHasBox then
-         put __messageHeight(the height of stack tMessageBox, tBottom - tTop) into tBoxHeight
-      else
-         # The script panes alone: until the user drags the strip, room
-         # for the row of tabs and a few lines.
+      if tHasPanes then
+         # With the script panes in it: until the user drags the strip,
+         # room for the row of tabs and a few lines.
          put __messageHeight(kDockScriptPanesHeight, tBottom - tTop) into tBoxHeight
+      else
+         put __messageHeight(the height of stack tMessageBox, tBottom - tTop) into tBoxHeight
       end if
       put tBottom - tBoxHeight into tBoxTop
       put tBoxTop - kDockDividerHeight into tBoxDividerTop
