@@ -770,7 +770,9 @@ on layoutMenu
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
    set the topleft of group "revMenuBar" of me to 0,0
-   set the rect of button "Divider" of group "revMenuBar" of me to 0, kMenuBarHeight - kDividerWidth, tLeft + kPadding, kMenuBarHeight
+   # The line under the menus runs the width of the toolbar, which the
+   # docked layout makes wider than its own buttons.
+   set the rect of button "Divider" of group "revMenuBar" of me to 0, kMenuBarHeight - kDividerWidth, max(tLeft + kPadding, the width of me), kMenuBarHeight
    set the topleft of me to tTopLeft
    unlock messages
    

@@ -2819,6 +2819,15 @@ command revSEInitialize pDontCheckTarget
    
    dispatch "ideSubscribe" to me with "idePreferenceChanged:cREVScriptDebugMode"
    
+   # Docked layout: an editor that opens as a window of its own keeps
+   # clear of the toolbar and the panes (it does nothing for a docked
+   # editor, or with the docked layout off).
+   if there is a stack "revIDEDockLibrary" then
+      local tEditorName
+      put the short name of me into tEditorName
+      send "revIDEDockFitFloatingEditor tEditorName" to stack "revIDEDockLibrary" in 400 milliseconds
+   end if
+   
    # Initialize the preferences
    sePrefInit
    
