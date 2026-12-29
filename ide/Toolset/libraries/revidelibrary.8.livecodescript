@@ -121,7 +121,7 @@ end __resolvePopupData
 
 private function __propertyDataMapping
    local tMapping 
-   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13" into tMapping
+   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13,tooltip:14" into tMapping
    split tMapping by comma and ":"
    return tMapping
 end __propertyDataMapping
@@ -5450,6 +5450,39 @@ function revIDEStackNameIsIDEStack pStackName
    return revStackNameIsIDEStack(pStackName)
 end revIDEStackNameIsIDEStack
 
+/**
+Determines whether a stack is one that comes with the IDE
+
+pStack: The short name or the long id of the stack.
+Returns (boolean):
+
+Description:
+Use the <revIDEStackIsBundled> function to determine whether a stack is one
+of the IDE's own, according to where its file is: a stack is bundled if it
+was loaded from the IDE's Toolset folder.
+
+<revIDEStackNameIsIDEStack> goes by the name of the stack, so it cannot tell
+an IDE stack from a stack that has taken its name. A plugin that replaces an
+IDE palette has to do exactly that, since the names of the IDE's palettes
+are assumed all over the IDE. Use this function where the two must be told
+apart, for example before closing or repositioning a palette that the user
+may have replaced.
+
+A stack that does not exist, or that has no file (one created by script and
+never saved), is not bundled.
+
+References: revIDEStackNameIsIDEStack (function),
+revIDESpecialFolderPath (function)
+**/
+function revIDEStackIsBundled pStack
+   local tFile
+   if pStack is empty then return false
+   if there is not a stack pStack then return false
+   put the effective filename of stack pStack into tFile
+   if tFile is empty then return false
+   return tFile begins with (revIDESpecialFolderPath("Toolset") & "/")
+end revIDEStackIsBundled
+
 function revIDEItemiseArray pArray
    if (the keys of pArray) is empty then
       put "not an array"
@@ -7200,6 +7233,15 @@ on revIDESetTableProperty pObject, pProperty, pValue
    end switch
 end revIDESetTableProperty
 
+# The inputType of a field is empty until it is set, which the engine
+# treats as "text"; the inspector's menu shows it as that.
+function revIDEGetFieldInputType pObject, pProperty
+   local tType
+   put the inputType of pObject into tType
+   if tType is empty then return "text"
+   return tType
+end revIDEGetFieldInputType
+
 function revIDEGetTableProperty pObject, pProperty
    switch pProperty
       case "basicTableObject"
@@ -7561,8 +7603,23 @@ function revIDEStandaloneSectionNameToIconName pName
    end switch
 end revIDEStandaloneSectionNameToIconName
 
+/*
+Returns true if pPath is to be opened by the project loader: a project folder,
+the JSON file inside one, or the .hyperxtalk_project file inside a project saved
+by an older version. The extension alone decides, so that a project whose folder
+has been renamed still opens. The loader reports a file that is not a project.
+*/
+private function __isProjectPath pPath
+   return pPath ends with ".hyperxtalk_project" or pPath ends with ".json"
+end __isProjectPath
+
 on revIDEOpenStack pFilePath
    local tError, tStackName
+   
+   if __isProjectPath(pFilePath) then
+      revIDELoadFromProject pFilePath
+      return the result
+   end if
    
    if there is not a file pFilePath then return __revIDEError("Specified file does not exist")
 
@@ -8008,37 +8065,27 @@ end revIDENewSubstackOfStack
 
 on revIDEActionOpenStack
    # Popup a file choose
-   revIDEAnswerFileWithTypes "stack,all"
+   local tTypesA
+   put __answerGetTypeString("stack") into tTypesA[1]
+   if the platform is not "MacOS" then
+      -- Only macOS shows a project as a single item. Elsewhere it is an ordinary
+      -- folder, and the user opens the JSON file inside it.
+      replace "hyperxtalk_project" with "hyperxtalk_project,json" in tTypesA[1]
+   end if
+   put __answerGetTypeString("all") into tTypesA[2]
+   revIDEAnswerFile "stack", empty, empty, tTypesA
    
    # Get the path of to the file
    local tStackFilePaths
    put the result into tStackFilePaths
    
    repeat for each line tStackFilePath in tStackFilePaths
-      -- Route .hyperxtalk_project to the project loader
-      if tStackFilePath ends with ".hyperxtalk_project" then
-         local tProjectFilePath
-         if there is a file tStackFilePath then
-            -- Windows / Linux: user opened the JSON file directly
-            put tStackFilePath into tProjectFilePath
-         else
-            -- macOS: user selected the package folder; construct the inner JSON path
-            local tBundleLeaf, tProjectBaseName, tSavedDelim
-            put the itemDelimiter into tSavedDelim
-            set the itemDelimiter to "/"
-            put the last item of tStackFilePath into tBundleLeaf
-            set the itemDelimiter to tSavedDelim
-            put char 1 to (length(tBundleLeaf) - length(".hyperxtalk_project")) of tBundleLeaf into tProjectBaseName
-            put tStackFilePath & "/" & tProjectBaseName & ".json" into tProjectFilePath
-         end if
-         revIDELoadFromProject tProjectFilePath
-      else
-         # Check the stack exists
-         if there is not a file tStackFilePath then exit revIDEActionOpenStack
-         
-         # Open the stack
-         revIDEOpenStack tStackFilePath
-      end if
+      # Check the stack exists (a project on macOS is a folder, not a file)
+      if there is not a file tStackFilePath and \
+            not __isProjectPath(tStackFilePath) then exit revIDEActionOpenStack
+      
+      # Open the stack or project
+      revIDEOpenStack tStackFilePath
    end repeat
 end revIDEActionOpenStack
 

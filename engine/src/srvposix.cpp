@@ -116,3 +116,26 @@ bool MCSystemLockFile(IO_handle p_file, bool p_shared, bool p_wait)
 	
 	return 0 == flock(t_fd, t_op);
 }
+
+// OXT-Beyond: a session file or the session index: its owner alone reads
+// and writes it. A file another user owns stays as it is.
+void MCSystemMakeFilePrivate(IO_handle p_file)
+{
+	int t_fd = fileno((FILE*)p_file->GetFilePointer());
+	if (t_fd >= 0)
+		fchmod(t_fd, S_IRUSR | S_IWUSR);
+}
+
+// HXT: a deleted file stays open for whoever has it open, but its path then
+// names no file, or a new one (see MCSessionStart).
+bool MCSystemFileIsAtPath(IO_handle p_file, MCStringRef p_path)
+{
+	MCAutoStringRefAsSysString t_path_sys;
+	if (!t_path_sys.Lock(p_path))
+		return false;
+	
+	struct stat t_open, t_named;
+	return fstat(fileno((FILE*)p_file->GetFilePointer()), &t_open) == 0 &&
+			stat(*t_path_sys, &t_named) == 0 &&
+			t_open.st_dev == t_named.st_dev && t_open.st_ino == t_named.st_ino;
+}

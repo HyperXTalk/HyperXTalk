@@ -43,7 +43,13 @@ typedef struct
 ////////////////////////////////////////////////////////////////////////////////
 
 extern bool MCSystemLockFile(IO_handle p_file, bool p_shared, bool p_wait);
-bool MCServerSetCookie(MCStringRef p_name, MCStringRef p_value, uint32_t p_expires, MCStringRef p_path, MCStringRef p_domain, bool p_secure, bool p_http_only);
+bool MCServerSetSessionCookie(MCStringRef p_name, MCStringRef p_value, uint32_t p_expires);
+// OXT-Beyond: lets the file's owner alone read and write it, where the
+// system has file modes
+extern void MCSystemMakeFilePrivate(IO_handle p_file);
+// HXT: whether the path still names the open file, that is, whether nobody has
+// deleted the file since it was opened
+extern bool MCSystemFileIsAtPath(IO_handle p_file, MCStringRef p_path);
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -58,7 +64,8 @@ bool MCSessionIndexAddSession(MCSessionIndexRef p_index, MCSession *p_session);
 bool MCSessionWriteIndex(MCSessionIndexRef p_index);
 bool MCSessionReadIndex(MCSessionIndexRef p_index);
 
-bool MCSessionOpenSession(MCSessionIndexRef p_index, MCSession *p_session);
+bool MCSessionOpenSession(MCStringRef p_save_path, MCSession *p_session, bool& r_locked);
+bool MCSessionTakeSession(MCSessionIndexRef p_index, MCSession *p_session);
 bool MCSessionCreateSession(MCSessionIndexRef p_index, MCStringRef p_session_id, MCSession *&r_session);
 bool MCSessionCloseSession(MCSession *p_session, bool p_update);
 void MCSessionDisposeSession(MCSession *p_session);
@@ -90,6 +97,12 @@ bool MCSessionOpenIndex(MCSessionIndexRef &r_index)
 	// open file
 	if (t_success)
 		t_success = NULL != (t_index->file = MCsystem->OpenFile(*t_path_string, kMCOpenFileModeUpdate, false));
+
+	// OXT-Beyond: the index names every session and the address it came
+	// from, and it was made readable by every user of the machine. It is
+	// written after this, so nothing is in it while it can still be read.
+	if (t_success)
+		MCSystemMakeFilePrivate(t_index->file);
 
 	// lock file
 	if (t_success)
@@ -336,6 +349,34 @@ bool MCSessionReadSession(MCSession *p_session)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// OXT-Beyond: a session's file is named "<address>_<ID>" in the session
+// folder, and the ID is whatever the browser's cookie says. An ID with a
+// folder separator in it named a file somewhere else: on Windows, where
+// "..\" needs no folder to exist, "start session" made or rewrote that file
+// and the clean-up after the session expired deleted it. (On other systems
+// the path did not open, and "start session" failed.) A backslash is a
+// separator on Windows only and a legal character of a name elsewhere, where
+// it stays allowed.
+static bool MCSessionNameIsFileName(const char *p_name)
+{
+	for (; *p_name != '\0'; p_name++)
+	{
+		if (*p_name == '/')
+			return false;
+#ifdef _WINDOWS_SERVER
+		if (*p_name == '\\')
+			return false;
+#endif
+	}
+	return true;
+}
+
+static bool MCSessionIdIsFileName(MCStringRef p_session_id)
+{
+	MCAutoStringRefAsCString t_chars;
+	return t_chars.Lock(p_session_id) && MCSessionNameIsFileName(*t_chars);
+}
+
 static MCAutoStringRef
 MCSessionGetRemoteAddress()
 {
@@ -366,21 +407,64 @@ bool MCSessionFindMatchingSession(MCSessionIndexRef p_index, MCStringRef p_sessi
 	return false;
 }
 
-bool MCSessionOpenSession(MCSessionIndexRef p_index, MCSession *p_session)
+// HXT: opens the session's file, and locks it if no other request has it. This
+// never waits, so it can be called with the index held (see MCSessionStart).
+bool MCSessionOpenSession(MCStringRef p_save_path, MCSession *p_session, bool& r_locked)
 {
 	bool t_success = true;
 	
 	MCAutoStringRef t_path_string;
-    t_success = MCStringFormat(&t_path_string, "%@/%s", p_index->save_path, p_session->filename);
+    t_success = MCStringFormat(&t_path_string, "%@/%s", p_save_path, p_session->filename);
 	
 	if (t_success)
 		t_success = NULL != (p_session->filehandle = MCsystem->OpenFile(*t_path_string, kMCOpenFileModeUpdate, false));
 	
+	// OXT-Beyond: $_SESSION is this site's alone (see MCSessionOpenIndex)
 	if (t_success)
-		t_success = MCSystemLockFile(p_session->filehandle, false, true);
+		MCSystemMakeFilePrivate(p_session->filehandle);
 	
-	if (t_success && p_session->filehandle->GetFileSize() > 0 && p_session->expires > MCS_time())
-		t_success = MCSessionReadSession(p_session);
+	if (t_success)
+		r_locked = MCSystemLockFile(p_session->filehandle, false, false);
+	
+	return t_success;
+}
+
+// HXT: makes the session this request's. Both the index and the session's file
+// must be locked by it, so nothing here can change under it.
+//
+// The data of a session that is new or has expired is not read: it is removed
+// from the file, and only then does the index give the session a new expiry, so
+// no other request can find old data in a session that looks alive.
+//
+// The index gets the expiry now, and not only when the request ends
+// (MCSessionCloseSession). Until then the session counted as expired: with the
+// sessionStrictMode, a second request with its id was given another id, and
+// the clean-up of a request that ended took its file for one to delete.
+bool MCSessionTakeSession(MCSessionIndexRef p_index, MCSession *p_session)
+{
+	bool t_success = true;
+	
+	MCAutoStringRef t_session_id;
+	MCSession *t_entry = NULL;
+	t_success = MCStringCreateWithCString(p_session->id, &t_session_id);
+	if (t_success && !MCSessionFindMatchingSession(p_index, *t_session_id, t_entry))
+		t_success = MCSessionIndexAddSession(p_index, p_session) &&
+					MCSessionFindMatchingSession(p_index, *t_session_id, t_entry);
+	
+	if (t_success && p_session->filehandle->GetFileSize() > 0)
+	{
+		if (t_entry->expires > MCS_time())
+			t_success = MCSessionReadSession(p_session);
+		else
+			t_success = p_session->filehandle->Seek(0, 1) &&
+						p_session->filehandle->Truncate();
+	}
+	
+	if (t_success)
+	{
+		MCSessionRefreshExpireTime(t_entry);
+		p_session->expires = t_entry->expires;
+	}
 	
 	return t_success;
 }
@@ -512,57 +596,129 @@ bool MCSessionCloseSession(MCSession *p_session, bool p_update)
 
 ////////////////////////////////////////////////////////////////////////////////
 
-bool MCSessionStart(MCStringRef p_session_id, MCSessionRef &r_session)
+// HXT: one attempt at MCSessionStart. If another request had the session, and by
+// the time it was done the session was no longer one to take, r_retry is set and
+// there is no session: the caller starts again, from the index as it is now.
+static bool MCSessionTryStart(MCStringRef p_session_id, bool p_known_only, MCSessionRef &r_session, bool& r_retry)
 {
 	bool t_success = true;
 	
 	MCSessionIndexRef t_index = NULL;
 	MCSession *t_session = NULL;
 	MCSession *t_index_session = NULL;
+	bool t_locked = false;
+	
+	r_retry = false;
 	
 	t_success = MCSessionOpenIndex(t_index);
 	
 	if (t_success)
 	{
-		if (p_session_id != NULL  && MCSessionFindMatchingSession(t_index, p_session_id, t_index_session))
-		{
+		// OXT-Beyond: an id that names no session for this address has always
+		// been given a session of its own, under that id. So a page that
+		// sends a visitor to the site with a cookie whose id it chose knows
+		// the id of the session the visitor then starts, and once the visitor
+		// has signed in, that session is the page's too (session fixation).
+		// When p_known_only, such an id, or one whose session has expired, is
+		// not taken: the session gets a new id, as if none had been sent, and
+		// the cookie names it.
+		if (p_session_id != NULL  && MCSessionFindMatchingSession(t_index, p_session_id, t_index_session) &&
+			!(p_known_only && t_index_session->expires <= MCS_time()))
 			t_success = MCSessionCopySession(t_index_session, t_session);
-		}
 		else
-		{
-			t_success = MCSessionCreateSession(t_index, p_session_id, t_session);
-		}
-		
-		MCAutoStringRef t_session_name;
-		if (t_success)
-			t_success = MCS_get_session_name(&t_session_name);
-			
-		if (t_success)
-		{
-			MCAutoStringRef t_session_id_str;
-			/* UNCHECKED */ MCStringCreateWithCString(t_session->id, &t_session_id_str);
-			t_success = MCServerSetCookie(*t_session_name, *t_session_id_str, 0, nil, nil, false, true);
-		}
-		
-		if (t_success)
-			t_success = MCSessionOpenSession(t_index, t_session);
-		
-		if (t_success)
-			MCSessionRefreshExpireTime(t_session);
+			t_success = MCSessionCreateSession(t_index, p_known_only ? NULL : p_session_id, t_session);
 	}
-
-	if (t_index != NULL)
-		t_success &= MCSessionCloseIndex(t_index, t_success);
 	
+	// HXT: the file is opened, and locked if it is free, while the index is
+	// held. The clean-up (MCSessionCleanup) holds the index too, so it cannot
+	// delete the file between the two.
 	if (t_success)
-		r_session = t_session;
-	else
+		t_success = MCSessionOpenSession(t_index->save_path, t_session, t_locked);
+	
+	// OXT-Beyond: the index is let go before the session file is waited
+	// for. Both were held together: a request whose session file another
+	// request had locked held the index while it waited, and the other
+	// request needed the index to end (MCSessionCloseSession), so two
+	// requests of one session at a time (two calls a page makes at once)
+	// each waited for the other until the web server ended one, and that
+	// one's $_SESSION changes were lost. The session file's own lock still
+	// keeps two requests from using one session at a time: the second now
+	// waits until the first has written it, and goes on from there.
+	if (t_success && !t_locked)
 	{
-		if (t_session != NULL)
-			MCSessionCloseSession(t_session, false);
+		// nothing in the index has changed yet that is worth keeping
+		MCSessionCloseIndex(t_index, false);
+		t_index = NULL;
+		
+		t_success = MCSystemLockFile(t_session->filehandle, false, true);
+		
+		// The locks are taken in the order MCSessionCloseSession takes them,
+		// the session's file and then the index.
+		if (t_success)
+			t_success = MCSessionOpenIndex(t_index);
+		
+		// HXT: while this request waited, the session may have ended: the
+		// clean-up may have deleted the file, so that what is written to it
+		// is lost, or the session may have been deleted, so that a cookie's
+		// id must not be taken any more when p_known_only.
+		if (t_success)
+		{
+			MCAutoStringRef t_path_string;
+			t_success = MCStringFormat(&t_path_string, "%@/%s", t_index->save_path, t_session->filename);
+			if (t_success && !MCSystemFileIsAtPath(t_session->filehandle, *t_path_string))
+				r_retry = true;
+		}
+		if (t_success && p_known_only && !r_retry)
+		{
+			MCAutoStringRef t_id;
+			t_success = MCStringCreateWithCString(t_session->id, &t_id);
+			if (t_success)
+				r_retry = !MCSessionFindMatchingSession(t_index, *t_id, t_index_session) ||
+							t_index_session->expires <= MCS_time();
+		}
 	}
+	
+	if (t_success && !r_retry)
+		t_success = MCSessionTakeSession(t_index, t_session);
+	
+	if (t_success && !r_retry)
+	{
+		MCAutoStringRef t_session_name, t_session_id_str;
+		t_success = MCS_get_session_name(&t_session_name) &&
+					MCStringCreateWithCString(t_session->id, &t_session_id_str) &&
+					MCServerSetSessionCookie(*t_session_name, *t_session_id_str, 0);
+	}
+	
+	if (t_index != NULL)
+		t_success &= MCSessionCloseIndex(t_index, t_success && !r_retry);
+	
+	if (t_success && !r_retry)
+		r_session = t_session;
+	else if (t_session != NULL)
+		MCSessionCloseSession(t_session, false);
 	
 	return t_success;
+}
+
+bool MCSessionStart(MCStringRef p_session_id, bool p_known_only, MCSessionRef &r_session)
+{
+	// OXT-Beyond: an ID that could not be a file's name is not looked up and
+	// not taken: the session gets a new ID, as if none had been sent (see
+	// MCSessionNameIsFileName)
+	if (p_session_id != NULL && !MCSessionIdIsFileName(p_session_id))
+		p_session_id = NULL;
+	
+	// HXT: each new attempt means that another request ended the session this
+	// one was waiting for, so this comes to an end.
+	bool t_retry;
+	do
+	{
+		if (!MCSessionTryStart(p_session_id, p_known_only, r_session, t_retry))
+			return false;
+	}
+	while (t_retry);
+	
+	return true;
 }
 
 bool MCSessionCommit(MCSessionRef p_session)
@@ -598,7 +754,7 @@ bool MCSessionExpireCookie()
 	MCAutoStringRef t_session_name;
 	/* UNCHECKED */ MCS_get_session_name(&t_session_name);
 	
-	return MCServerSetCookie(*t_session_name, MCSTR("EXPIRE"), MCS_time() - 60 * 60 * 24, nil, nil, false, true);
+	return MCServerSetSessionCookie(*t_session_name, MCSTR("EXPIRE"), MCS_time() - 60 * 60 * 24);
 }
 
 bool MCSessionExpire(MCStringRef p_id)
@@ -624,7 +780,12 @@ bool MCSessionCleanup(void)
 			// check file not locked
 			MCSystemFileHandle *t_file;
 			MCAutoStringRef t_full_path_string;
-            if (MCStringFormat(&t_full_path_string, "%@/%s", t_index->save_path, t_index->session[i]->filename)  && MCS_exists(*t_full_path_string, True))
+            // OXT-Beyond: an entry an older engine wrote for an ID that names
+            // a file outside the session folder is dropped, and that file
+            // left alone
+            if (!MCSessionNameIsFileName(t_index->session[i]->filename))
+                t_deleted = true;
+            else if (MCStringFormat(&t_full_path_string, "%@/%s", t_index->save_path, t_index->session[i]->filename)  && MCS_exists(*t_full_path_string, True))
 			{
 				t_file = MCsystem->OpenFile(*t_full_path_string, kMCOpenFileModeRead, false);
 				if (t_file != NULL)
