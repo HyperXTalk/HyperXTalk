@@ -121,7 +121,7 @@ end __resolvePopupData
 
 private function __propertyDataMapping
    local tMapping 
-   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13" into tMapping
+   put "name:1,label:2,section:3,editor:4,user_visible:5,read_only:6,group:7,default:8,options:9,subsection:10,min:11,max:12,step:13,tooltip:14" into tMapping
    split tMapping by comma and ":"
    return tMapping
 end __propertyDataMapping

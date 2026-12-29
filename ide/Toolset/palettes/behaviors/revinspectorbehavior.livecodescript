@@ -626,10 +626,16 @@ on inspectorGenerateGroups pGroupList
       local tName
       put the short name of tRowGroup into tName
       if exists(tRowGroup) then
-         local tPropList, tProperty
+         local tPropList, tProperty, tFullLabel
+         put empty into tFullLabel
          repeat with y = 1 to the number of elements in tElement["proplist"]
             put tElement["proplist"][y] into tProperty
             if tProperty["user_visible"] is false then next repeat
+            # A label cut short to keep the inspector narrow has its full
+            # wording in the tooltip column
+            if tProperty["tooltip"] is not empty and tFullLabel is empty then
+               put tProperty["tooltip"] into tFullLabel
+            end if
             dispatch "propertyRegister" to tRowGroup with tProperty
             
             # Build the list of properties to display in the tooltip for the row
@@ -649,6 +655,14 @@ on inspectorGenerateGroups pGroupList
          else
             put tPropList into tTooltip
             put tElement["label"] into tLabel
+         end if
+         
+         if tFullLabel is not empty then
+            if gRevLanguageNames then
+               put tFullLabel into tTooltip
+            else
+               put tFullLabel & return & tTooltip into tTooltip
+            end if
          end if
          
          set the rowTooltip of tRowGroup to tTooltip
