@@ -3872,6 +3872,20 @@ private function __objectTypeIsControl pObjectTypeID
 end __objectTypeIsControl
 
 on revIDECreateObject pObjectTypeID, pTarget, pLoc
+   # The new control, with whatever is made inside it, is one step for undo.
+   # Only controls on the default stack are recorded.
+   if exists(pTarget) then
+      set the defaultStack to revIDEStackOfObject(pTarget)
+   end if
+   set the recordUndo to true
+   __revIDECreateObjectDo pObjectTypeID, pTarget, pLoc
+   local tResult
+   put the result into tResult
+   set the recordUndo to false
+   return tResult
+end revIDECreateObject
+
+private command __revIDECreateObjectDo pObjectTypeID, pTarget, pLoc
    if not __objectTypeIsControl(pObjectTypeID) then
       return __revIDEError("Object must be a control")
    end if
@@ -3966,7 +3980,7 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
                   " BUT this standalone will run as expected on OSX 10.11 and above." into tMessage
             
             answer warning revIDELocalise(tMessage) with "Cancel" and "Continue"
-            if it is "Cancel" then exit revIDECreateObject
+            if it is "Cancel" then exit __revIDECreateObjectDo
          end if
          
          create widget as pObjectTypeID
@@ -4012,7 +4026,7 @@ on revIDECreateObject pObjectTypeID, pTarget, pLoc
    end if
    
    return tCreatedControlID
-end revIDECreateObject
+end __revIDECreateObjectDo
 
 on revIDECloneObject pLongID
    if not exists(pLongID) then return __revIDEError("Cannot create object. Target does not exist:" && pLongID)
@@ -4076,9 +4090,19 @@ end revIDECloneObjectWithDefaults
 on revIDEDeleteObjects pObjectIDs
    lock screen
    local tGroupID
+   # Deleted controls are kept by the undo history, as one step. Only
+   # controls on the default stack are recorded.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   if exists(line 1 of pObjectIDs) then
+      set the defaultStack to revIDEStackOfObject(line 1 of pObjectIDs)
+   end if
+   set the recordUndo to true
    repeat for each line tControlID in pObjectIDs
       delete tControlID
    end repeat
+   set the recordUndo to false
+   set the defaultStack to tDefaultStack
    unlock screen
 end revIDEDeleteObjects
 
@@ -4140,14 +4164,24 @@ on revIDEGroupObjects pObjectIDs
    
    lock screen
    
+   # The grouping is one step for undo. Only the default stack is recorded.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   set the defaultStack to revIDEStackOfObject(line 1 of pObjectIDs)
+   
    replace return with " and " in pObjectIDs
    
    local tError
    try
+      set the recordUndo to true
       do "group " & pObjectIDs
+      set the recordUndo to false
    catch tError
+      set the recordUndo to false
+      set the defaultStack to tDefaultStack
       return "Could not group objects" for error
    end try
+   set the defaultStack to tDefaultStack
    
    unlock screen
    
@@ -4163,7 +4197,14 @@ on revIDEUngroup pGroup
       exit revIDEUngroup
    end if
    revIDESelectObjects pGroup
+   # The ungrouping is one step for undo. Only the default stack is recorded.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   set the defaultStack to revIDEStackOfObject(line 1 of pGroup)
+   set the recordUndo to true
    ungroup
+   set the recordUndo to false
+   set the defaultStack to tDefaultStack
    revIDEMessageSend "ideControlDeleted", pGroup
 end revIDEUngroup
 
@@ -4401,7 +4442,30 @@ command revIDERefreshProjectBrowser
    dispatch "updateProjectView" to stack "revIDEProjectBrowser"
 end revIDERefreshProjectBrowser
 
+# Start recording what follows as one step for undo, for the stack that
+# pObject is on. Returns false if a step is already being recorded, so that
+# only the handler that started the step ends it.
+private function __revIDEUndoStepStart pObject
+   if the recordUndo then return false
+   if pObject is empty or not exists(pObject) then return false
+   # Only the stack that is the default stack when recording is turned on
+   # is recorded. The default stack is put straight back.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   set the defaultStack to revIDEStackOfObject(pObject)
+   set the recordUndo to true
+   set the defaultStack to tDefaultStack
+   return true
+end __revIDEUndoStepStart
+
+private command __revIDEUndoStepEnd pStarted
+   if pStarted then set the recordUndo to false
+end __revIDEUndoStepEnd
+
 on revIDEAlignControls pControls, pPosition
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pControls) into tUndoStarted
+
    local tInitialControl, tInitialValue
    
    put line 1 of pControls into tInitialControl
@@ -4423,6 +4487,8 @@ on revIDEAlignControls pControls, pPosition
    repeat with x = 2 to the number of lines in pControls
       revIDESetPropertyOfObject line x of pControls, pPosition, tInitialValue
    end repeat
+
+   __revIDEUndoStepEnd tUndoStarted
 end revIDEAlignControls
 
 on revIDEAlignControlsFromPI pObjects, pProperty, pValue
@@ -4449,6 +4515,9 @@ on revIDEAlignControlsFromPI pObjects, pProperty, pValue
 end revIDEAlignControlsFromPI
 
 on revIDEDistributeControls pObjects, pHorizontally, pType
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pObjects) into tUndoStarted
+
    local tNumberOfObjects
    put the number of lines in pObjects into tNumberOfObjects
    
@@ -4540,6 +4609,8 @@ on revIDEDistributeControls pObjects, pHorizontally, pType
          end repeat
          break
    end switch
+
+   __revIDEUndoStepEnd tUndoStarted
 end revIDEDistributeControls
 
 on revIDEActionDistributeControls pHorizontally, pType
@@ -4547,6 +4618,9 @@ on revIDEActionDistributeControls pHorizontally, pType
 end revIDEActionDistributeControls
 
 on revIDECenterControls pControls, pPosition
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pControls) into tUndoStarted
+
    local tInitialControl,tInitialLoc, tPositionValue, tNewLoc, tObject, tObjectLoc
 
    put line 1 of pControls into tInitialControl
@@ -4572,9 +4646,14 @@ on revIDECenterControls pControls, pPosition
          revIDESetPropertyOfObject tObject , "location", tNewLoc
       end repeat
    end if
+
+   __revIDEUndoStepEnd tUndoStarted
 end revIDECenterControls
 
 on revIDEEqualizeControls pControls, pPosition
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pControls) into tUndoStarted
+
    local tInitialControl, tInitialValue, tObject
    local tInitialWidth, tInitialHeight
 
@@ -4602,9 +4681,14 @@ on revIDEEqualizeControls pControls, pPosition
          revIDESetPropertyOfObject tObject, "height", tInitialHeight
       end repeat
    end if
+
+   __revIDEUndoStepEnd tUndoStarted
 end revIDEEqualizeControls
 
 on revIDENudgeControls pObjectList, pDirection, pAmount
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pObjectList) into tUndoStarted
+
    local tObj, tLoc
    repeat for each line tObj in pObjectList
       put the loc of tObj into tLoc
@@ -4624,6 +4708,8 @@ on revIDENudgeControls pObjectList, pDirection, pAmount
       end switch
       set the loc of tObj to tLoc
    end repeat
+
+   __revIDEUndoStepEnd tUndoStarted
 end revIDENudgeControls
 
 #############
@@ -5893,6 +5979,15 @@ on revIDEPropertySet pObjectList, pProperty, pValue, pLockUpdates
       revIDESetEdited tStackName
    end repeat
    
+   # The change, to however many objects, is one step for undo. Only objects
+   # on the default stack are recorded.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   if exists(line 1 of pObjectList) then
+      set the defaultStack to revIDEStackOfObject(line 1 of pObjectList)
+   end if
+   set the recordUndo to true
+   
    # Multi-object properties require the object list to be passed
    local tMultiObjectSetter
    put sClassicObjectProperties["com.livecode.interface.MultipleObjects"]["properties"][pProperty]["setter"] into tMultiObjectSetter
@@ -5903,6 +5998,9 @@ on revIDEPropertySet pObjectList, pProperty, pValue, pLockUpdates
          __setPropertyOfObject tObject, pProperty, pValue
       end repeat
    end if
+   
+   set the recordUndo to false
+   set the defaultStack to tDefaultStack
    
    unlock screen
 end revIDEPropertySet
@@ -7942,8 +8040,11 @@ on revIDEActionNewCard
    end if
    set the defaultStack to the topStack 
    local tCardID
+   # The new card is one step for undo
+   set the recordUndo to true
    create card
    put the long id of it into tCardID
+   set the recordUndo to false
    revIDESetEdited the short name of this stack
    ideMessageSend "ideNewCard tCardID"
    
@@ -7958,7 +8059,12 @@ end revIDEActionDeleteCard
 on revIDEDeleteCard pLongID
    answer error "Are you sure you want to delete" && the long name of pLongID & "?" with "Yes" or "No"
    if it is not "yes" then exit revIDEDeleteCard
+   
+   # The card, with what is on it, is kept by the undo history
+   local tUndoStarted
+   put __revIDEUndoStepStart(pLongID) into tUndoStarted
    delete pLongID
+   __revIDEUndoStepEnd tUndoStarted
    
   revIDESetEdited the short name of ideStackOfObject(pLongID)
 end revIDEDeleteCard
@@ -8058,8 +8164,15 @@ on revIDENewSubstackOfStack pStack
    # Create a new stack
    revIDENewMainstack
    
-   # Make the new stack a substack of the current stack
+   # Make the new stack a substack of the current stack. This is one step
+   # for undo, recorded for the stack it becomes a substack of.
+   local tDefaultStack
+   put the defaultStack into tDefaultStack
+   set the defaultStack to pStack
+   set the recordUndo to true
+   set the defaultStack to tDefaultStack
    set the mainStack of the topStack to pStack
+   set the recordUndo to false
    unlock screen
 end revIDENewSubstackOfStack
 
@@ -8191,14 +8304,20 @@ on revIDEDeleteSubstack pSubstackID
          exit revIDEDeleteSubstack
       end if
       
-      # Detach from mainstack
-      local tStackName
+      # OK-2008-08-18: Bug 6932 - Update the script editor here
+      revIDEHandleObjectDeleted pSubstackID
+      
+      # Delete the substack. The undo history of its main stack keeps it,
+      # as one step, so that it can be brought back.
+      local tDefaultStack
+      put the defaultStack into tDefaultStack
+      set the defaultStack to the mainStack of pSubstackID
+      set the recordUndo to true
+      set the defaultStack to tDefaultStack
       lock messages
-      put the short name of pSubstackID into tStackName
-      set the mainstack of pSubstackID to tStackName
+      delete pSubstackID
       unlock messages
-      # Close and remove from memory
-      __ideRemoveFromMemory the long id of stack tStackName
+      set the recordUndo to false
       
       # Send the 'ideDestroyStack' message
       ideMessageSend "ideDestroyStack", pSubstackID
@@ -11836,6 +11955,17 @@ on revIDEUndo
    ideMessageSend "ideSelectedObjectChanged"
 end revIDEUndo
 
+on revIDERedo
+   # Put back the step that the last undo took back
+   redo
+   repeat for each line l in the selObj
+      dispatch "revCacheGeometry" to l with true
+   end repeat
+
+   # The selected object may change after redo
+   ideMessageSend "ideSelectedObjectChanged"
+end revIDERedo
+
 on revIDECut
    # Don't try and cut from a field with lockText true
    if the selectedField is not empty and the lockText of the selectedField then
@@ -11915,7 +12045,9 @@ on revIDEPaste
    if the clipBoard is "image" and the selectedImage is empty then
       lock messages
       lock screen
+      set the recordUndo to true
       create image
+      set the recordUndo to false
       put the clipBoardData["image"] into last image
       unlock messages
       unlock screen
@@ -11928,7 +12060,10 @@ on revIDEPaste
       --   message.
       unlock messages
       lock screen
+      # Pasted controls are one step for undo
+      set the recordUndo to true
       paste
+      set the recordUndo to false
       unlock screen
       lock messages
    end if
@@ -11958,7 +12093,9 @@ on revIDEPasteOntoStack pStack
    lock screen
    lock messages
    set the defaultStack to pStack
+   set the recordUndo to true
    paste
+   set the recordUndo to false
    
    local tSelObj
    put the selobj into tSelObj
@@ -12067,6 +12204,8 @@ on revIDEActionDuplicate
       # numbers, we make certain that we select the correct objects by saving a list of each newly created control
       local tCreatedObjects, tID
       put the milliseconds into tID
+      # The copies are one step for undo
+      set the recordUndo to true
       repeat for each line tObject in the selObj
          clone tObject
          if tCreatedObjects is empty then
@@ -12091,6 +12230,7 @@ on revIDEActionDuplicate
             end repeat
          end if
       end repeat
+      set the recordUndo to false
       select empty
 
       repeat for each line tCreatedObject in tCreatedObjects
@@ -12104,7 +12244,11 @@ on revIDEActionDuplicate
 end revIDEActionDuplicate
 
 on revIDEDuplicateCard
+   # The copy is one step for undo
+   local tUndoStarted
+   put __revIDEUndoStepStart(the long id of this card) into tUndoStarted
    clone this card
+   __revIDEUndoStepEnd tUndoStarted
 end revIDEDuplicateCard
 
 on revIDESelectAll
@@ -12761,7 +12905,9 @@ on revIDEPasteIntoGroup pGroup
    start editing pGroup
    choose pointer tool
    set the defaultStack to the topStack
+   set the recordUndo to true
    paste
+   set the recordUndo to false
    stop editing
    unlock screen
 end revIDEPasteIntoGroup
@@ -13098,6 +13244,10 @@ on revIDERelayerControls pObjectList, pMode
    local tRelayerGrouped
    put the relayerGroupedControls into tRelayerGrouped
    
+   # The whole change is one step for undo
+   local tUndoStarted
+   put __revIDEUndoStepStart(line 1 of pObjectList) into tUndoStarted
+   
    set the relayerGroupedControls to true
    switch pMode
       case "send to back"
@@ -13126,6 +13276,7 @@ on revIDERelayerControls pObjectList, pMode
          break
    end switch
    set the relayerGroupedControls to tRelayerGrouped
+   __revIDEUndoStepEnd tUndoStarted
 end revIDERelayerControls
 
 on revIDEActionSendToBack
