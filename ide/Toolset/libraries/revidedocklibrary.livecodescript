@@ -1022,6 +1022,14 @@ private command __layout
    local tScript
    put __scriptEditorStack() into tScript
    if tScript is not empty then
+      # At a fractional screen scale (Windows at 125%, say) the editor and
+      # a divider next to it can round apart by a pixel, which shows what
+      # is behind. The dividers are palettes, above the editor, so the
+      # editor runs a point under them.
+      if the screenPixelScale is not an integer then
+         if tEditorRight is not tRight then add 1 to tEditorRight
+         if tEditorBottom is not tBottom then add 1 to tEditorBottom
+      end if
       __dockPlaceScriptEditor tScript, tLeft, tTop, tEditorRight, tEditorBottom
    end if
 
