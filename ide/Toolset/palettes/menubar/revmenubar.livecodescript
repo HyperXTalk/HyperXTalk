@@ -697,7 +697,7 @@ on layoutMenu
    # hides the Project Browser and the inspector) comes first, then the
    # Message Box button, so that the two that show and hide things are
    # together, then Code.
-   local tItems, tPanelsLeft
+   local tItems, tPanelsLeft, tDebugLeft
    put revMenubarItems() into tItems
    if revIDEDockIsOn() then
       put "Inspector,Message Box,Code," & item 4 to -1 of tItems into tItems
@@ -746,6 +746,12 @@ on layoutMenu
 
          add tWidth to tLeft
          put false into tLastWasDivide
+         if tItem is "Code" and revIDEDockIsOn() then
+            # Docked layout: the dock library's Debug button, which shows
+            # and hides the Script Editor's lower pane, goes next to Code.
+            put tLeft into tDebugLeft
+            add revIDEDockDebugButtonWidth(the long id of me) to tLeft
+         end if
       end if
    end repeat
 
@@ -759,7 +765,7 @@ on layoutMenu
    
    # Docked layout: the tool buttons go after the toolbar\'s own, and the
    # toolbar then runs the width of the screen.
-   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft, tDebugLeft
    set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
@@ -922,9 +928,12 @@ on updateButtonHilite pTargetName, pValue
       replace "-DM" with EMPTY in tTargetLabel
       set the label of tTargetLongID to tTargetLabel
    end if
-   if pValue then
+   if pValue and the cHighlightedIcon of tTargetLongID is not empty \
+         and the cHighlightedIcon of tTargetLongID is not 0 then
       set the icon of tTargetLongID to the cHighlightedIcon of tTargetLongID
    else
+      # A button with no icon of its own for the highlighted state (Code)
+      # keeps its ordinary one.
       set the icon of tTargetLongID to the cIcon of tTargetLongID
    end if
    

@@ -49,7 +49,6 @@ constant kInspectorPrefix = "revPropertyInspector"
 # The Script Editor as a pane (experimental): see "Script Editor" below.
 constant kDockScriptPreference = "ideDockScriptEditor"
 constant kDockScriptPanesStack = "revSEDockPanes"
-constant kDockScriptPanesHiddenPreference = "ideDockScriptPanesHidden"
 # The divider between the Message Box and the script panes, and how much
 # of the strip the Message Box has (a fraction of its width).
 constant kDockStripDividerStack = "revIDEDockDividerStrip"
@@ -102,6 +101,7 @@ local sStagingPanes
 local sBrowserClosedByUser
 local sScriptPanesReady
 local sScriptPanesForError
+local sScriptPanesShown
 local sStripFraction, sStripLeft, sStripRight
 
 on extensionInitialize
@@ -336,7 +336,26 @@ command revIDEDockLayout pWhen
    end try
 
    put false into sLayingOut
+   __keepEditorInFront
 end revIDEDockLayout
+
+# The docked Script Editor, while it shows, is in front of the stacks being
+# worked on: it is hidden (Code) to get at them. A stack can come forward
+# without being asked, as when the Message Box closes.
+private command __keepEditorInFront
+   local tEditor, tStack
+   put __scriptEditorStack() into tEditor
+   if tEditor is empty then exit __keepEditorInFront
+   repeat for each line tStack in the openStacks
+      if tStack is tEditor then exit __keepEditorInFront
+      if the mode of stack tStack is not 1 then next repeat
+      if not the visible of stack tStack then next repeat
+      if revIDEStackIsPartOfIDE(tStack) then next repeat
+      # A stack is in front of it.
+      go stack tEditor
+      exit __keepEditorInFront
+   end repeat
+end __keepEditorInFront
 
 /**
 Returns true if the named stack is one the docked layout places as a pane.
@@ -2070,9 +2089,8 @@ the button at the end of the panes' own row of tabs.
 */
 command revIDEDockToggleScriptPanes
    if not revIDEDockScriptEditorIsOn() then exit revIDEDockToggleScriptPanes
-   # The user's choice is remembered; a showing brought on by an error is
-   # not (see revIDEDockShowScriptPanes).
-   revIDESetPreference kDockScriptPanesHiddenPreference, __scriptPanesChosen()
+   # Only until the IDE is quit: the panes start hidden every time.
+   put not __scriptPanesChosen() into sScriptPanesShown
    put false into sScriptPanesForError
    revIDEDockEnsurePanes
    revIDEDockToolbarRefresh
@@ -2098,7 +2116,7 @@ end revIDEDockShowScriptPanes
 # toolbar), or an error brought them up. They start hidden.
 private function __scriptPanesChosen
    if sScriptPanesForError is true then return true
-   return revIDEGetPreference(kDockScriptPanesHiddenPreference) is false
+   return sScriptPanesShown is true
 end __scriptPanesChosen
 
 private function __scriptPanesWanted
@@ -2276,7 +2294,7 @@ pTop: the top of the toolbar's buttons
 pPanelsLeft: where the menubar has left room for the Inspectors button,
 at the start of the toolbar
 */
-command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
+command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft, pDebugLeft
    # The menubar stack can be locked against changes (cantModify), which
    # stops controls being created in it or deleted from it.
    local tCantModify
@@ -2329,6 +2347,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
    repeat for each line tLine in __toolbarItems()
       put item 1 of tLine into tName
       if tName is "panels" then next repeat
+      if tName is "scriptPanes" and pDebugLeft is a number then next repeat
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
       add max(the formattedWidth of button tName of group kToolbarGroup of pMenuBar, tMinWidth) to tNeeded
    end repeat
@@ -2358,6 +2377,13 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          end if
          next repeat
       end if
+      # Debug goes where the menubar has left room for it, next to Code.
+      local tAfter
+      put empty into tAfter
+      if tName is "scriptPanes" and pDebugLeft is a number then
+         put tLeft into tAfter
+         put pDebugLeft into tLeft
+      end if
       show tButton
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
          # An icon drawn by a widget: the button is only the label.
@@ -2382,6 +2408,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
       end if
       add tWidth to tLeft
+      if tAfter is not empty then put tAfter into tLeft
       if tName is "scriptPanes" then
          __placeSeparator pMenuBar, 2, tLeft, pTop
          add kToolbarPadding to tLeft
@@ -2427,6 +2454,12 @@ end revIDEDockLayoutToolbar
 Returns the width the Inspectors button needs, for the menubar to leave
 room for it. Builds the toolbar's buttons if they are not there yet.
 */
+function revIDEDockDebugButtonWidth pMenuBar
+   get revIDEDockPanelsButtonWidth(pMenuBar)
+   if there is not a button "scriptPanes" of group kToolbarGroup of pMenuBar then return 0
+   return max(the formattedWidth of button "scriptPanes" of group kToolbarGroup of pMenuBar, __toolbarMinWidth())
+end revIDEDockDebugButtonWidth
+
 function revIDEDockPanelsButtonWidth pMenuBar
    local tCantModify
    if there is not a group kToolbarGroup of pMenuBar then
