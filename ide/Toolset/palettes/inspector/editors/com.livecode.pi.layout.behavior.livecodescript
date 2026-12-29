@@ -545,13 +545,13 @@ private command placeControls
       add kRowHeight to tY
       placeInRow "lblMin", tLeft, tY, kLabelWidth
       placeInRow "minW", tInset, tY, 48
-      placeInRow "minX", tInset + 50, tY, 16
+      placeTimes "minX", tInset + 48, tY, 20
       placeInRow "minH", tInset + 68, tY, 48
       placeInRow "minHint", tInset + 122, tY, 90
       add kRowHeight to tY
       placeInRow "lblMax", tLeft, tY, kLabelWidth
       placeInRow "maxW", tInset, tY, 48
-      placeInRow "maxX", tInset + 50, tY, 16
+      placeTimes "maxX", tInset + 48, tY, 20
       placeInRow "maxH", tInset + 68, tY, 48
       add kRowHeight to tY
       if sShow["earlier"] is true then
@@ -587,6 +587,19 @@ private command placeInRow pName, pX, pY, pWidth
    if pWidth is not empty then set the width of tControl to pWidth
    set the topLeft of tControl to pX, pY + (kRowHeight - the height of tControl) div 2
 end placeInRow
+
+-- The multiplication sign between two size fields, midway in the gap
+-- (pX, pWidth) between them. The label is made as wide as its text and that
+-- is centred in the gap: centred text in a wider label sat left of the
+-- middle.
+private command placeTimes pName, pX, pY, pWidth
+   local tTextWidth
+   set the textAlign of field pName of me to "left"
+   put the formattedWidth of field pName of me into tTextWidth
+   -- 2 right and 3 down: the sign is drawn left of and above the middle
+   -- of its own box
+   placeInRow pName, pX + round((pWidth - tTextWidth) / 2) + 2, pY + 3, tTextWidth
+end placeTimes
 
 -- A paragraph across the editor; pY moves past it.
 private command placeText pName, pX, @pY, pWidth
