@@ -146,6 +146,13 @@ private command fillControls
    if sData["available"] is not true then put true into sShow["noLib"]
    if sData["canContain"] is true then fillContainer
    if sData["inLayout"] is true then fillChild
+   if sMulti and sSame and sRule is empty and revIDELayoutAvailable() then
+      -- Controls of one layout can still be made into a layout of their
+      -- own inside it (a row of buttons on a card that is a column):
+      -- the button goes under their settings.
+      put true into sShow["makeLayout"]
+      put true into sShow["makeBelow"]
+   end if
    if (sBase["canContain"] is true and sBase["layout"] is not "none") or sBase["inLayout"] is true then
       if sData["available"] is true then fillRuleBar
    end if
@@ -458,7 +465,7 @@ private command placeControls
 
    if sShow["noLib"] is true then placeText "noLib", tLeft, tY, tWidth
    if sShow["noneText"] is true then placeText "noneText", tLeft, tY, tWidth
-   if sShow["makeLayout"] is true then
+   if sShow["makeLayout"] is true and sShow["makeBelow"] is not true then
       set the topLeft of button "makeLayout" of me to tLeft, tY + 2
       add the height of button "makeLayout" of me + 8 to tY
    end if
@@ -553,6 +560,11 @@ private command placeControls
          placeInRow "selectOwner", tInset, tY
          add kRowHeight to tY
       end if
+   end if
+
+   if sShow["makeLayout"] is true and sShow["makeBelow"] is true then
+      set the topLeft of button "makeLayout" of me to tLeft, tY + 8
+      add the height of button "makeLayout" of me + 14 to tY
    end if
 
    put max(21, tY - tTop + 4) into sHeight
