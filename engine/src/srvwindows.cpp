@@ -1371,3 +1371,10 @@ void MCPlatformShareContent(MCPlatformWindowRef, MCPlatformShareType, MCValueRef
 void MCSystemMakeFilePrivate(MCSystemFileHandle *p_file)
 {
 }
+
+// HXT: Windows does not delete a file that is open: the engine opens files
+// without FILE_SHARE_DELETE. So the path always names the open file.
+bool MCSystemFileIsAtPath(MCSystemFileHandle *p_file, MCStringRef p_path)
+{
+	return true;
+}
