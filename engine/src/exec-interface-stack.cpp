@@ -23,6 +23,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "mcio.h"
 #include "sysdefs.h"
 
+#include "undolst.h"
 #include "globals.h"
 #include "object.h"
 #include "stack.h"
@@ -1144,6 +1145,12 @@ void MCStack::SetMainStack(MCExecContext& ctxt, MCStringRef p_main_stack)
 		bool t_this_is_mainstack;
 		t_this_is_mainstack = MCdispatcher -> ismainstack(this) == True;
 
+		// While the recordUndo is on, a new stack (one never saved) that is
+		// made a substack can be undone
+		bool t_record_created;
+		t_record_created = t_this_is_mainstack && stackptr != this && substacks == nil &&
+				MCStringIsEmpty(filename);
+
 		// OK-2008-04-10 : Added parameters to mainstackChanged message to specify the new
 		// and old mainstack names.
 		MCObject *t_old_stackptr;
@@ -1184,6 +1191,9 @@ void MCStack::SetMainStack(MCExecContext& ctxt, MCStringRef p_main_stack)
 
         // Any inherited properties have changed so force a redraw
         dirtyall();
+
+		if (t_record_created)
+			MCundos -> savecreatedstack(this, stackptr);
         
 		// OK-2008-04-10 : Added parameters to mainstackChanged message to specify the new
 		// and old mainstack names.

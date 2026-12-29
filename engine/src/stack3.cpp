@@ -57,6 +57,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "widget.h"
 #include "toolbar.h"
 
+#include "undolst.h"
 #include "globals.h"
 #include "mctheme.h"
 #include "license.h"
@@ -1577,8 +1578,45 @@ void MCStack::appendcard(MCCard *cptr)
 	{
 		curcard->append(cptr);
 		setcard(cptr, True, False);
+		// While the recordUndo is on, a new card can be undone
+		MCundos->savecreatedcard(cptr);
 	}
 	cptr->message(MCM_new_card);
+}
+
+uint2 MCStack::cardnumber(MCCard *p_card)
+{
+	if (cards == NULL)
+		return 0;
+	uint2 t_number = 1;
+	MCCard *cptr = cards;
+	do
+	{
+		if (cptr == p_card)
+			return t_number;
+		t_number++;
+		cptr = cptr->next();
+	}
+	while (cptr != cards);
+	return 0;
+}
+
+void MCStack::restorecard(MCCard *p_card, uint2 p_number)
+{
+	p_card->setparent(this);
+	if (cards == NULL || p_number <= 1)
+		p_card->insertto(cards);
+	else
+	{
+		MCCard *cptr = cards;
+		for (uint2 i = 1; i + 1 < p_number && cptr->next() != cards; i++)
+			cptr = cptr->next();
+		cptr->append(p_card);
+	}
+	if (curcard == NULL)
+		curcard = p_card;
+	setcard(p_card, True, False);
+	dirtywindowname();
 }
 
 void MCStack::removecard(MCCard *cptr)

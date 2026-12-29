@@ -5,13 +5,35 @@ Type: command
 Syntax: redo
 
 Summary:
-The <redo> <command> is not implemented and is <reserved word|reserved>.
+Puts back the latest user action that was reversed with the <undo>
+<command>.
 
 Introduced: 1.0.0
 
-Platforms: desktop, server
+OS: mac, windows, linux
+
+Platforms: desktop
+
+Example:
+redo
+
+Example:
+undo -- the control goes back to where it was
+redo -- and is moved again
 
 Description:
-The <redo> <command> is not implemented and is <reserved word|reserved> for possible future implementation
+Use the <redo> <command> to put back an action that was taken back with
+the <undo> <command>.
 
-References: undo (command), command (glossary), reserved word (glossary)
+Each <redo> puts back one step, starting with the one undone last. Steps
+can be put back until a new undoable action is performed: that action
+discards the steps that were undone and not put back.
+
+If there is nothing to put back, the <redo> <command> does nothing.
+
+Changes:
+Before version 0.9.17 the <redo> <command> was reserved and did nothing.
+
+References: undo (command), command (glossary), undoChanged (message)
+
+Tags: ui

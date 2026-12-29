@@ -1251,6 +1251,99 @@ Boolean MCCard::del(bool p_check_flag)
     return MCObject::del(p_check_flag);
 }
 
+bool MCCard::delforundo(std::vector<MCControl *>& r_controls)
+{
+	if (!isdeletable(true))
+		return false;
+
+	clean();
+
+	MCselected->remove(this);
+
+	closecontrols();
+	message(MCM_close_card);
+	message(MCM_delete_card);
+
+	MCStack *t_stack = getstack();
+	state |= CS_NO_MESSAGES;
+	t_stack->removecard(this);
+	state &= ~CS_NO_MESSAGES;
+	if (objptrs != NULL)
+	{
+		MCObjptr *optr = objptrs;
+		do
+		{
+			MCControl *cptr = optr->getref();
+			if (cptr == NULL)
+				r_controls.push_back(NULL);
+			else if (cptr->gettype() == CT_GROUP && static_cast<MCGroup *>(cptr)->isshared())
+			{
+				if (!cptr->getopened() || cptr->getparent() == this)
+					cptr->setparent(t_stack);
+				r_controls.push_back(NULL);
+			}
+			else
+			{
+				// The control is no longer to be found, but is not destroyed
+				cptr->removereferences();
+				t_stack->removecontrol(cptr);
+				r_controls.push_back(cptr);
+			}
+			optr = optr->next();
+		}
+		while (optr != objptrs);
+	}
+
+	removereferences();
+	return true;
+}
+
+bool MCCard::restorefromundo(const std::vector<MCControl *>& p_controls, uint2 p_number)
+{
+	// The card cannot come back if its stack has gone
+	if (!parent.IsValid() || parent->gettype() != CT_STACK)
+		return false;
+	MCStack *t_stack = parent.GetAs<MCStack>();
+
+	// The card and its controls can be referred to again
+	ensure_weak_proxy();
+
+	std::vector<MCObjptr *> t_objptrs;
+	if (objptrs != NULL)
+	{
+		MCObjptr *optr = objptrs;
+		do
+		{
+			t_objptrs.push_back(optr);
+			optr = optr->next();
+		}
+		while (optr != objptrs);
+	}
+
+	for (size_t i = 0; i < t_objptrs.size(); i++)
+	{
+		MCObjptr *optr = t_objptrs[i];
+		optr->setparent(this);
+		MCControl *cptr = i < p_controls.size() ? p_controls[i] : NULL;
+		if (cptr != NULL)
+		{
+			MCControlRereference(cptr);
+			cptr->setparent(this);
+			optr->setref(cptr);
+			t_stack->appendcontrol(cptr);
+		}
+		else if (optr->getref() == NULL)
+		{
+			// A shared group that has been deleted since
+			optr->remove(objptrs);
+			delete optr;
+		}
+	}
+
+	t_stack->restorecard(this, p_number);
+	return true;
+}
+
 struct UpdateDataIdsVisitor: public MCObjectVisitor
 {
 	unsigned int card_id;

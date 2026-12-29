@@ -5,7 +5,7 @@ Type: command
 Syntax: undo
 
 Summary:
-Reverses the last user action.
+Reverses the latest user action that has not been undone.
 
 Introduced: 1.0.0
 
@@ -16,14 +16,21 @@ Platforms: desktop
 Example:
 undo
 
+Example:
+-- take back the last three actions
+repeat 3 times
+   undo
+end repeat
+
 Description:
-The undo command undoes the last action performed by the user. Undoable
+The undo command undoes the latest action performed by the user. Undoable
 actions include:
 
  * Using the paint tools
  * Deleting controls by selecting them with the Pointer tool and
 pressing Delete
  * Moving controls with the Pointer tool
+ * Resizing controls with the Pointer tool
  * Editing actions (such as typing, cutting, and pasting) in a field
 
 
@@ -32,12 +39,25 @@ Only user actions can be undone. For example, if you use a script to
 change the text in a field, the undo command cannot reverse that change,
 but if the user edits text, you can use undo to reverse the action.
 
-If you use the undo command twice in succession, the second undo undoes
-the first one.
+Moving, resizing and deleting controls are remembered as a history of up
+to 100 steps, so each further <undo> takes back the action before. Use
+the <redo> command to put back a step that was undone. A new action
+discards the steps that were undone and not put back.
+
+Only the latest editing action in a field and the latest paint action
+are remembered, and they are forgotten when the text of the field is
+changed by a script or when another tool is chosen.
+
+The whole history is forgotten when a card is deleted.
 
 The undo command is equivalent to choosing Edit menuUndo.
 Use the <undo> command to give the user an opportunity to reverse a
 horrible mistake.
+
+Changes:
+Before version 0.9.17 only one action was remembered, and using the undo
+command twice in succession made the second undo reverse the first one.
+Use the <redo> command for that instead.
 
 References: copy (command), delete (command), redo (command),
 undoChanged (message)

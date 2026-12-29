@@ -524,7 +524,7 @@ void MCButton::close()
 		freemenu(False);
 		if (entry != NULL)
 		{
-			MCundos->freestate();
+			MCundos->freetext(entry);
 			deleteentry();
 		}
 		if (accelkey != 0)

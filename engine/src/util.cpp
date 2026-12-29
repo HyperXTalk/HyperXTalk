@@ -170,6 +170,12 @@ void MCU_resetprops(Boolean update)
 	}
 	MCerrorlock.Reset();
 	MClockerrors = MClockmessages = MClockrecent = False;
+	if (MCrecordundo)
+	{
+		MCrecordundo = False;
+		if (MCundos != nil)
+			MCundos->begin();
+	}
 	MCscreen->setlockmoves(False);
 	MCerrorlockptr = nil;
 	MCinterrupt = False;
@@ -1952,7 +1958,9 @@ void MCU_choose_tool(MCExecContext& ctxt, MCStringRef p_input, Tool p_tool)
 
 	MCcurtool = t_new_tool;
 
-	MCundos->freestate();
+	// Moving, resizing and deleting controls can still be undone after a
+	// change of tool; text and paint changes cannot.
+	MCundos->freetransient();
 	if (MCcurtool != T_POINTER)
 		MCselected->clear(True);
 	if (MCactiveimage && MCcurtool != T_SELECT)

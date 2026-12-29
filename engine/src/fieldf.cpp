@@ -1940,7 +1940,7 @@ Boolean MCField::deleteselection(Boolean force)
 		us->ud.text.index = si;
 		us->ud.text.data = cloneselection();
 		us->ud.text.newline = False;
-		MCundos->freestate();
+		MCundos->begin();
 		MCundos->savestate(this, us);
 		MCString s;
 		
@@ -2159,7 +2159,7 @@ void MCField::finsertnew(Field_translations function, MCStringRef p_string, KeyS
 		}
 		else
 		{
-			MCundos->freestate();
+			MCundos->begin();
 			us = new (nothrow) Ustruct;
 			us->type = UT_TYPE_TEXT;
 			
@@ -2249,7 +2249,7 @@ void MCField::fdel(Field_translations function, MCStringRef p_string, KeySym key
 		us->type = UT_DELETE_TEXT;
 		selectedmark(False, si, ei, False);
 		us->ud.text.index = si;
-		MCundos->freestate();
+		MCundos->begin();
 		MCundos->savestate(this, us);
 	}
 	if (oldwidth == textwidth)
@@ -2277,7 +2277,10 @@ void MCField::fhelp(Field_translations function, MCStringRef p_string, KeySym ke
 
 void MCField::fundo(Field_translations function, MCStringRef p_string, KeySym key)
 {
-	MCundos->undo();
+	if ((key == XK_Z || key == XK_z) && (MCmodifierstate & MS_SHIFT) != 0)
+		MCundos->redo();
+	else
+		MCundos->undo();
 }
 
 void MCField::fcut(Field_translations function, MCStringRef p_string, KeySym key)
@@ -2644,7 +2647,7 @@ void MCField::fmove(Field_translations function, MCStringRef p_string, KeySym ke
 	if (state & CS_SELECTING)
 	{
 		state &= ~CS_SELECTING;
-		MCundos->freestate();
+		MCundos->begin();
 	}
 	
 	signallisteners(P_HILITED_LINES);

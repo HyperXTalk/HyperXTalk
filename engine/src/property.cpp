@@ -251,6 +251,9 @@ static MCPropertyInfo kMCPropertyInfoTable[] =
 	DEFINE_RW_PROPERTY(P_LOCK_ERRORS, Bool, Interface, LockErrors)
 	DEFINE_RW_PROPERTY(P_LOCK_MENUS, Bool, Interface, LockMenus)
 	DEFINE_RW_PROPERTY(P_LOCK_MESSAGES, Bool, Interface, LockMessages)
+	DEFINE_RW_PROPERTY(P_RECORD_UNDO, Bool, Interface, RecordUndo)
+	DEFINE_RO_PROPERTY(P_CAN_UNDO, Bool, Interface, CanUndo)
+	DEFINE_RO_PROPERTY(P_CAN_REDO, Bool, Interface, CanRedo)
 	DEFINE_RW_PROPERTY(P_LOCK_MOVES, Bool, Interface, LockMoves)
 	DEFINE_RW_PROPERTY(P_LOCK_RECENT, Bool, Interface, LockRecent)
 	DEFINE_RW_PROPERTY(P_DEFAULT_MENU_BAR, Name, Interface, DefaultMenubar)
@@ -718,6 +721,9 @@ Parse_stat MCProperty::parse(MCScriptPoint &sp, Boolean the)
 	case P_LOCK_MESSAGES:
 	case P_LOCK_MOVES:
 	case P_LOCK_RECENT:
+	case P_RECORD_UNDO:
+	case P_CAN_UNDO:
+	case P_CAN_REDO:
 	case P_USER_LEVEL:
 	case P_USER_MODIFY:
 	case P_BRUSH:

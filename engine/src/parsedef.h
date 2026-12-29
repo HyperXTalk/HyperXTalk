@@ -960,6 +960,9 @@ enum Properties {
     P_LOCK_MESSAGES,
     P_LOCK_MOVES,
     P_LOCK_RECENT,
+    P_RECORD_UNDO,
+    P_CAN_UNDO,
+    P_CAN_REDO,
     P_LOCK_SCREEN,
 	// MERG-2013-06-02: [[ GrpLckUpdates ]] Property tag for 'the lockUpdates' of groups.
     P_LOCK_UPDATES,

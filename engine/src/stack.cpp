@@ -1093,6 +1093,8 @@ Boolean MCStack::kdown(MCStringRef p_string, KeySym key)
 			return MCselected->usercut();
 		case XK_Z:
 		case XK_z:
+			if (MCmodifierstate & MS_SHIFT)
+				return MCundos->redo();
 			return MCundos->undo();
 		}
 	uint2 i;
@@ -1453,10 +1455,108 @@ Boolean MCStack::dodel()
     return MCObject::del(true);
 }
 
+bool MCStack::detachforundo(uint2& r_mode)
+{
+    if (!parent || parent->gettype() != CT_STACK || MCdispatcher->ismainstack(this) ||
+        substacks != NULL || !isdeletable(true))
+        return false;
+    MCStack *t_mainstack = parent.GetAs<MCStack>();
+
+    MCscreen->ungrabpointer();
+    MCdispatcher->removemenu();
+
+    r_mode = 0;
+    if (opened)
+    {
+        r_mode = (uint2)getmode();
+        // As when a stack is deleted, its window goes too
+        uint4 t_old_flags = flags;
+        flags |= F_DESTROY_WINDOW;
+        close();
+        flags = (flags & ~F_DESTROY_WINDOW) | (t_old_flags & F_DESTROY_WINDOW);
+    }
+
+    if (curcard != NULL)
+        curcard->message(MCM_delete_stack);
+    else if (cards != NULL)
+        cards->message(MCM_delete_stack);
+
+    if (window != NULL && !(state & CS_FOREIGN_WINDOW))
+    {
+        stop_externals();
+        destroywindow();
+    }
+
+    MCscreen->cancelmessageobject(this, NULL);
+
+    // The stack is no longer one of its main stack's substacks, so it is not
+    // to be found by name, but it and all that is in it stay as they are.
+    remove(t_mainstack->substacks);
+    if (t_mainstack->substacks == nil)
+        t_mainstack->extraclose(true);
+
+    if (MCtopstackptr == this)
+    {
+        MCtopstackptr = nil;
+        MCstacks->top(nil);
+    }
+    if (MCstaticdefaultstackptr == this)
+        MCstaticdefaultstackptr = MCtopstackptr;
+    if (MCdefaultstackptr == this)
+        MCdefaultstackptr = MCstaticdefaultstackptr;
+
+    uint2 i = 0;
+    while (i < MCnusing)
+        if (MCusing[i] == this)
+        {
+            MCnusing--;
+            uint2 j;
+            for (j = i ; j < MCnusing ; j++)
+                MCusing[j] = MCusing[j + 1];
+        }
+        else
+            i++;
+
+    return true;
+}
+
+bool MCStack::reattachfromundo(uint2 p_mode)
+{
+    // The substack cannot come back if its main stack has gone
+    if (!parent.IsValid() || parent->gettype() != CT_STACK)
+        return false;
+    MCStack *t_mainstack = parent.GetAs<MCStack>();
+
+    if (t_mainstack->substacks == nil)
+        t_mainstack->extraopen(true);
+    appendto(t_mainstack->substacks);
+    dirtyall();
+
+    if (p_mode != 0)
+        openrect(getrect(), (Window_mode)p_mode, NULL, WP_DEFAULT, OP_NONE);
+    return true;
+}
+
+void MCStack::destroydetached()
+{
+    // With its main stack gone there is nothing to delete it from
+    if (!parent.IsValid() || parent->gettype() != CT_STACK)
+        return;
+    MCStack *t_mainstack = parent.GetAs<MCStack>();
+    if (t_mainstack->substacks == nil)
+        t_mainstack->extraopen(true);
+    appendto(t_mainstack->substacks);
+    if (del(false))
+        scheduledelete();
+}
+
 Boolean MCStack::del(bool p_check_flag)
 {
     if (!isdeletable(p_check_flag))
 	   return False;
+
+    // Substacks of this one that the undo history kept go for good
+    MCundos->freesubstacksof(this);
 
     while (substacks)
     {

@@ -408,4 +408,8 @@ inline MCControl* MCObjectCast<MCControl>(MCObject* p_object)
 }
 
 
+// Make a control that was deleted, and its children, able to be referred to
+// again
+void MCControlRereference(MCControl *p_control);
+
 #endif

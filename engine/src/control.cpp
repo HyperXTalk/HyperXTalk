@@ -591,6 +591,11 @@ private:
     MCObject *m_new_parent;
 };
 
+void MCControlRereference(MCControl *p_control)
+{
+	MCRereferenceChildrenVisitor::Visit(p_control);
+}
+
 void MCControl::undo(Ustruct *us)
 {
 	MCRectangle newrect = rect;
@@ -611,7 +616,14 @@ void MCControl::undo(Ustruct *us)
 		break;
 	case UT_DELETE:
 		{
+			// The control cannot come back if its owner has gone
+			if (!parent.IsValid())
+				return;
 			MCCard *card = (MCCard *)parent->getcard();
+			// A control that was in a group goes back into it by its layer.
+			// One that was on the card must stay on the card, even where its
+			// layer is next to a group's.
+			bool t_was_grouped = !us->on_card;
 			getstack()->appendcontrol(this);
             
             /* Visit the control and its children, creating weak_proxys and
@@ -620,8 +632,15 @@ void MCControl::undo(Ustruct *us)
             
 			card->newcontrol(this, False);
 			Boolean oldrlg = MCrelayergrouped;
-			MCrelayergrouped = True;
-			card->relayer(this, us->ud.layer);
+			MCrelayergrouped = t_was_grouped ? True : False;
+			// The control has just gone on top of the card. If that is where
+			// it was, leave it: asked for the layer after a group that is the
+			// last thing on the card, relayer would put it below the group.
+			uint2 t_top = 0;
+			if (!t_was_grouped)
+				card->count(CT_LAYER, CT_UNDEFINED, this, t_top, True);
+			if (t_was_grouped || us->ud.layer < t_top)
+				card->relayer(this, us->ud.layer);
 			MCrelayergrouped = oldrlg;
 			Boolean oldlock = MClockmessages;
 			MClockmessages = True;
@@ -632,6 +651,13 @@ void MCControl::undo(Ustruct *us)
 		}
 		return;
 	case UT_REPLACE:
+		{
+			// Note the layer, so that the control comes back where it was
+			uint2 num = 0;
+			getcard()->count(CT_LAYER, CT_UNDEFINED, this, num, True);
+			us->ud.layer = num;
+			us->on_card = parent.IsValid() && parent->gettype() == CT_CARD;
+		}
         if (gettype() == CT_WIDGET)
         {
             static_cast<MCWidget*>(this)->delforundo(true);
@@ -801,6 +827,8 @@ void MCControl::attach(Object_pos p, bool invisible)
 		MCGroup *gptr = parent.GetAs<MCGroup>();
 		gptr->appendcontrol(this);
 	}
+	if (MCundos->recording(this))
+		MCundos->savecreated(this);
 	newmessage();
 }
 
@@ -1324,7 +1352,7 @@ void MCControl::start(Boolean canclone)
 				Ustruct *us = new (nothrow) Ustruct;
 				us->type = UT_SIZE;
 				us->ud.rect = rect;
-				MCundos->freestate();
+				MCundos->begin();
 				MCundos->savestate(this, us);
 				aspect = rect . height / (double)rect . width;
 			}
@@ -1348,9 +1376,25 @@ void MCControl::end(bool p_send_mouse_up, bool p_release)
 			message(MCM_move_control);
 	}
 	else if (oldstate & CS_CREATE)
+	{
+		// A control drawn with a tool is one step to undo
+		if (!MCrecordundo)
+		{
+			MCundos->begin();
+			MCundos->savecreated(this);
+			MCundos->begin();
+		}
 		newmessage();
+	}
 	else if (oldstate & CS_SIZE)
+	{
+		// A resize that changed nothing leaves no step to undo
+		Ustruct *us = MCundos->getstate();
+		if (us != NULL && us->type == UT_SIZE && MCundos->getobject() == this &&
+		    MCU_equal_rect(us->ud.rect, rect))
+			MCundos->dropstate();
 		message(MCM_resize_control);
+	}
 
 	// MW-2011-08-18: [[ Layers ]] Invalidate the whole object.
 	layer_redrawall();
