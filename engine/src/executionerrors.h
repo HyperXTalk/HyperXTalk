@@ -977,6 +977,7 @@ EE_SPLITTEXT_FAILED, // "splitText: error matching pattern"
 EE_QUOTEDPRINTABLEDECODE_BADSOURCE, // "quotedPrintableDecode: error in source expression"
 EE_QUOTEDPRINTABLEENCODE_BADSOURCE, // "quotedPrintableEncode: error in source expression"
 EE_SNAPSHOT_TOOBIG, // "snapshot: the image is too big to make"
+EE_EXPORT_SVGNOTOBJECT, // "export: only a snapshot of a card or control can be exported as SVG"
 };
 
 extern const char *MCexecutionerrors;
