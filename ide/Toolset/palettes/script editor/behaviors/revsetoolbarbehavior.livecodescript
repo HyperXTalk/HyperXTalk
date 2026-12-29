@@ -144,7 +144,8 @@ command update pDontRecalculateSelectedHandler
       else if tObjectState is "applied" then
          disable button "Compile" of me
       else if tObjectState is "error" then
-         enable button "Compile" of me
+         # A script with a compilation error is not to be applied.
+         disable button "Compile" of me
       end if
    end if
    

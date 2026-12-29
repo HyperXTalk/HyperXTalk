@@ -733,6 +733,14 @@ end convertTypeCodeToSyntax
 -- revAvailableHandlers / revScriptDescription reads when nothing has changed.
 local sLastCompiledScript
 local sLastCompiledObject
+local sLastCompiledResult
+
+# Compiles the current script again even if it has not changed, so that
+# its error is reported afresh.
+command scriptRecheck
+   put empty into sLastCompiledObject
+   scriptCompile getObjectID()
+end scriptRecheck
 
 command scriptCompile pObject
    lock screen
@@ -751,11 +759,21 @@ command scriptCompile pObject
    -- Early exit: if neither the script text nor the object has changed, the
    -- handler list and autocomplete description are already current.
    if tScript is sLastCompiledScript and pObject is sLastCompiledObject then
+      # The script still has the error it had: say so, as the caller goes
+      # by the result, and put the error back if the Errors pane has lost
+      # it (it is cleared when the pane is closed or the script applied).
+      if sLastCompiledResult is not empty then
+         if the cData of sePane("Errors") is empty then
+            send "addError compilation, line 1 of sLastCompiledResult, pObject" to sePane("Errors")
+         end if
+         setCompilationErrors line 1 of sLastCompiledResult, pObject
+         seSetObjectState pObject, "error"
+      end if
       set the preserveVariables to tOldPreserveVariables
       set the explicitVariables to tOldExplicitVariables
       unlock messages
       unlock screen
-      return empty
+      return sLastCompiledResult
    end if
    put tScript into sLastCompiledScript
    put pObject into sLastCompiledObject
@@ -764,6 +782,7 @@ command scriptCompile pObject
    local tDoUpdateDescription
    set the script of button "revCompileObject" of me to tScript
    put the result into tResult
+   put tResult into sLastCompiledResult
    -- if setting the script failed with explicit vars try without
    if tResult is not empty and the explicitVariables then
       set the explicitVariables to false

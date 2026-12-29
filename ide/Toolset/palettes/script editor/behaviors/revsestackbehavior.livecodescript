@@ -1619,6 +1619,12 @@ end actionResizeStack
 # Docked layout: like the other panes, the editor has a button that detaches
 # it from the layout or docks it again, at the right of its toolbar. It is
 # there only while the docked layout is on.
+# Has the current script checked again, so that an Errors pane that has
+# just been made or shown (docked layout) says what the editor says.
+command seErrorsRefresh
+   send "scriptRecheck" to group "Editor" of me
+end seErrorsRefresh
+
 command seDockButtonUpdate
    local tWanted, tDocked, tError
    try
@@ -1807,7 +1813,13 @@ private command applyScript pObject, pIgnoreErrors, @rCompilationErrors
    if tCompilationResult is empty and tExecutionError is empty then
       seSetObjectState pObject, "applied"
    else
-      seSetObjectState pObject, "error"
+      if tCompilationResult is empty then
+         # The script is sound but could not be set (it was running, say):
+         # it is still to be applied, so Apply stays available.
+         seSetObjectState pObject, "edited"
+      else
+         seSetObjectState pObject, "error"
+      end if
       # Only show the errors pane if an error occurred, if the user is looking at another pane, it 
       # would be annoying to switch to the errors pane just to display "no errors ocurred".
       if not pIgnoreErrors then

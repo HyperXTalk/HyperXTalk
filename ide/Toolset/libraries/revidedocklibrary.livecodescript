@@ -1783,6 +1783,8 @@ private command __refreshEditorButtons
    repeat for each line tStack in the openStacks
       if tStack begins with revIDEScriptEditorPrefix() and the mode of stack tStack is not 0 then
          dispatch "seDockButtonUpdate" to stack tStack
+         # The Errors pane may be a new one: have it told of any error.
+         send "seErrorsRefresh" to stack tStack in 200 milliseconds
       end if
    end repeat
 end __refreshEditorButtons
@@ -2074,6 +2076,7 @@ command revIDEDockToggleScriptPanes
    put false into sScriptPanesForError
    revIDEDockEnsurePanes
    revIDEDockToolbarRefresh
+   __refreshEditorButtons
 end revIDEDockToggleScriptPanes
 
 /**
