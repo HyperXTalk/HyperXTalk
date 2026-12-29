@@ -230,11 +230,17 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    
    # Loop through the editors and get the minimum width of the labels and editors
    # To work out an initial row width
-   local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup
+   local tMinRowWidth, tMinEditorsWidth, tRowWidth, tMinLabelWidth, tRowGroup, tMinFullWidth
+   put 0 into tMinFullWidth
    repeat for each element tElement in pGroupList
       if there is not a group tElement["label"] of group "inspector" of me then next repeat
       put the long id of group tElement["label"] of group "inspector" of me into tRowGroup
       local tEditorsReportedWidth, tLabelReportedWidth
+      if the rowFullWidth of tRowGroup then
+         # Not beside the labels, so it does not add to them.
+         put max(tMinFullWidth, the rowMinWidth of tRowGroup) into tMinFullWidth
+         next repeat
+      end if
       put the rowMinWidth of tRowGroup into tEditorsReportedWidth
       put the rowLabelWidth of tRowGroup into tLabelReportedWidth
       
@@ -245,7 +251,7 @@ on inspectorLayoutGroups pGroupList, pForceHeight
          put tLabelReportedWidth into tMinLabelWidth
       end if
    end repeat
-   put tMinEditorsWidth + tMinLabelWidth  into tMinRowWidth 
+   put max(tMinEditorsWidth + tMinLabelWidth, tMinFullWidth) into tMinRowWidth
    put tMinRowWidth into tRowWidth
    
    # Next, check the width of the stack as it stands.

@@ -47,6 +47,7 @@ on editorInitialize
    set the editorMinWidth of me to kMinWidth
    set the editorMaxWidth of me to 0
    set the rowShowLabel of me to false
+   set the rowFullWidth of me to true
    put empty into sData
    put empty into sShow
    lock screen

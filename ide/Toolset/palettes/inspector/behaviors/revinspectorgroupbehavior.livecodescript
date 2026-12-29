@@ -143,6 +143,24 @@ getProp rowLabel
    return field "rowlabel" of me
 end rowLabel
 
+# A row whose editor takes the whole width of the inspector, starting at
+# its left edge and not after the column of labels the other rows share.
+# For an editor that is a block of controls with labels of its own: beside
+# the label column it made the inspector need that much more width.
+local sFullWidth
+setProp rowFullWidth pValue
+   put (pValue is true) into sFullWidth
+end rowFullWidth
+
+getProp rowFullWidth
+   return sFullWidth is true
+end rowFullWidth
+
+private function rowLabelColumn
+   if sFullWidth is true then return 0
+   return rowLabelWidth()
+end rowLabelColumn
+
 setProp rowShowLabel pValue
    put pValue into sShowLabel
    if pValue then
@@ -201,7 +219,7 @@ end rowTooltip
 function calculateLayout pProps
    local tWidth, tLabelWidth
    put the width of me into tWidth
-   put rowLabelWidth() into tLabelWidth
+   put rowLabelColumn() into tLabelWidth
    
    local tAvailableSpace
    put tWidth - tLabelWidth into tAvailableSpace
@@ -314,7 +332,7 @@ on rowResize pExpandableExtra
    put the top of me into tTop
    put the right of me into tRight
    put the width of me into tWidth
-   put rowLabelWidth() into tLabelWidth
+   put rowLabelColumn() into tLabelWidth
 
    # Position the label
    lock messages
