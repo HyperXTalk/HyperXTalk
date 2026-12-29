@@ -282,6 +282,7 @@ on revCheckQuit
    revIDESetPreference "cREVScriptSize", the scriptTextSize
    
    if not the secureMode then
+		hxtIDEClearPaletteRects
       revInternal__savePreferences
    end if
    put true into gREVShutDown
