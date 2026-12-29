@@ -84,7 +84,12 @@ struct MCUndoProperty
 struct MCUndoGroup
 {
 	MCObject *card;
+	// A control that has been destroyed since is nil
 	std::vector<MCObject *> controls;
+	// The layer each control had on the card when it was not in the group
+	// (one per control, or none), and the layer of the group when together
+	std::vector<uint2> layers;
+	uint2 group_layer;
 };
 
 class MCCard;
@@ -219,8 +224,8 @@ public:
 	void savecustomproperty(MCObject *objptr, MCNameRef p_set_name, MCNameRef p_name, MCProperListRef p_path);
 	// Record that controls have just been made into the given group, or that
 	// the group has just been taken apart (the record then keeps the group)
-	void savegrouped(MCObject *p_group);
-	void saveungrouped(MCObject *p_group, MCObject *p_card, const std::vector<MCObject *>& p_controls);
+	void savegrouped(MCObject *p_group, const std::vector<uint2>& p_layers);
+	void saveungrouped(MCObject *p_group, MCObject *p_card, const std::vector<MCObject *>& p_controls, uint2 p_group_layer);
 	// Delete the card, keeping it for undo. False if it cannot be deleted
 	// that way, in which case nothing has been done.
 	bool deletecard(MCCard *p_card);

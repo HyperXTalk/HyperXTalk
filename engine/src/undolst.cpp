@@ -212,6 +212,28 @@ void MCUndonode::undocard()
 		savedata->type = UT_DELETE_CARD;
 }
 
+// Move a control that is on the card itself to the given layer
+static void MCUndoRestoreCardLayer(MCCard *p_card, MCControl *p_control, uint2 p_layer)
+{
+	if (p_control == NULL || p_control->getparent() != p_card || !p_control->getopened())
+		return;
+
+	// A control that was on top goes back on top: asked for the layer after
+	// a group that is the last thing on the card, relayer would put it below
+	// the group.
+	uint2 t_total = 0, t_span = 0;
+	p_card->count(CT_LAYER, CT_UNDEFINED, NULL, t_total, True);
+	p_control->count(CT_LAYER, NULL, t_span);
+	uint2 t_target = p_layer;
+	if (t_target + t_span > t_total)
+		t_target = MAXUINT2;
+
+	Boolean t_old_grouped = MCrelayergrouped;
+	MCrelayergrouped = False;
+	p_card->relayer(p_control, t_target);
+	MCrelayergrouped = t_old_grouped;
+}
+
 // Take the group apart if it is together, or put it back together from the
 // controls it held if it is apart. Either way the same group object is used,
 // so it keeps its id, properties and script.
@@ -239,10 +261,32 @@ void MCUndonode::undogroup()
 			while (cptr != t_list);
 		}
 
+		MCCard *t_group_card = static_cast<MCCard *>(t_parent);
+		uint2 t_group_layer = 0;
+		t_group_card->count(CT_LAYER, CT_UNDEFINED, t_group, t_group_layer, True);
+
 		MCStack *t_stack = t_group->getstack();
 		t_stack->ungroup(t_group);
 		if (t_group->getparent() != t_stack)
 			return;
+
+		// Ungrouping leaves the controls on top of the card: put each back
+		// at the layer it had before it was grouped, lowest first.
+		if (t_info->layers.size() == t_controls.size())
+		{
+			std::vector<bool> t_done(t_controls.size(), false);
+			for (size_t n = 0; n < t_controls.size(); n++)
+			{
+				size_t t_lowest = t_controls.size();
+				for (size_t i = 0; i < t_controls.size(); i++)
+					if (!t_done[i] && (t_lowest == t_controls.size() || t_info->layers[i] < t_info->layers[t_lowest]))
+						t_lowest = i;
+				t_done[t_lowest] = true;
+				MCUndoRestoreCardLayer(t_group_card, static_cast<MCControl *>(t_controls[t_lowest]), t_info->layers[t_lowest]);
+			}
+		}
+		t_info->layers.clear();
+		t_info->group_layer = t_group_layer;
 
 		// MCStack::ungroup keeps the group for the next 'group' command to
 		// use. This one belongs to the record now.
@@ -260,23 +304,39 @@ void MCUndonode::undogroup()
 
 	MCselected->clear(True);
 
-	MCControl *t_list = NULL;
+	// Which of the controls can go back into the group, and the layer each
+	// has now, for when the group is taken apart again
+	std::vector<MCControl *> t_members;
+	std::vector<uint2> t_layers;
 	for (size_t i = 0; i < t_info->controls.size(); i++)
 	{
 		MCControl *cptr = static_cast<MCControl *>(t_info->controls[i]);
-		if (cptr->getparent() != t_card || !cptr->getopened())
+		if (cptr == NULL || cptr->getparent() != t_card || !cptr->getopened())
 			continue;
-		t_card->removecontrol(cptr, False, True);
-		cptr->getstack()->removecontrol(cptr);
-		cptr->appendto(t_list);
+		uint2 t_layer = 0;
+		t_card->count(CT_LAYER, CT_UNDEFINED, cptr, t_layer, True);
+		t_members.push_back(cptr);
+		t_layers.push_back(t_layer);
 	}
-	if (t_list == NULL)
+	if (t_members.empty())
 		return;
 
+	MCControl *t_list = NULL;
+	for (size_t i = 0; i < t_members.size(); i++)
+	{
+		t_card->removecontrol(t_members[i], False, True);
+		t_members[i]->getstack()->removecontrol(t_members[i]);
+		t_members[i]->appendto(t_list);
+	}
+
 	t_group->makegroup(t_list, t_card);
+	// The group is made on top of the card: back to the layer it had
+	if (t_info->group_layer != 0)
+		MCUndoRestoreCardLayer(t_card, t_group, t_info->group_layer);
 	MCselected->add(t_group);
 
 	t_info->controls.clear();
+	t_info->layers = t_layers;
 	savedata->type = UT_GROUP;
 }
 
@@ -686,7 +746,7 @@ void MCUndolist::savecustomproperty(MCObject *objptr, MCNameRef p_set_name, MCNa
 	pushproperty(objptr, t_property);
 }
 
-void MCUndolist::savegrouped(MCObject *p_group)
+void MCUndolist::savegrouped(MCObject *p_group, const std::vector<uint2>& p_layers)
 {
 	if (!recording(p_group))
 		return;
@@ -694,16 +754,19 @@ void MCUndolist::savegrouped(MCObject *p_group)
 	us->type = UT_GROUP;
 	us->ud.group = new (nothrow) MCUndoGroup;
 	us->ud.group->card = NULL;
+	us->ud.group->layers = p_layers;
+	us->ud.group->group_layer = 0;
 	savestate(p_group, us);
 }
 
-void MCUndolist::saveungrouped(MCObject *p_group, MCObject *p_card, const std::vector<MCObject *>& p_controls)
+void MCUndolist::saveungrouped(MCObject *p_group, MCObject *p_card, const std::vector<MCObject *>& p_controls, uint2 p_group_layer)
 {
 	Ustruct *us = new (nothrow) Ustruct;
 	us->type = UT_UNGROUP;
 	us->ud.group = new (nothrow) MCUndoGroup;
 	us->ud.group->card = p_card;
 	us->ud.group->controls = p_controls;
+	us->ud.group->group_layer = p_group_layer;
 	savestate(p_group, us);
 }
 
@@ -864,9 +927,9 @@ void MCUndolist::forgetingroups(MCObject *objptr)
 					MCUndoGroup *t_info = us->ud.group;
 					if (t_info->card == objptr)
 						t_info->card = NULL;
-					for (size_t j = t_info->controls.size(); j > 0; j--)
-						if (t_info->controls[j - 1] == objptr)
-							t_info->controls.erase(t_info->controls.begin() + (j - 1));
+					for (size_t j = 0; j < t_info->controls.size(); j++)
+						if (t_info->controls[j] == objptr)
+							t_info->controls[j] = NULL;
 				}
 				uptr = uptr->next();
 			}

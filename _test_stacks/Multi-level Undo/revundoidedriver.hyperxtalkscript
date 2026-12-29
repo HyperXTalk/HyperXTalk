@@ -1,0 +1,153 @@
+script "revUndoIDEDriver"
+-- Drives the IDE's own handlers through a fixed list of actions, noting the
+-- state of a test stack after each, then undoes them all and redoes them all
+-- and checks that every state comes back. Start the IDE with this stack as
+-- its argument and UNDO_IDE_LOG set to the file to write.
+
+local sStarted, sOk, sFail, sSig, sCount
+
+on startup
+   undoIdeArm
+end startup
+
+on openStack
+   undoIdeArm
+end openStack
+
+on preOpenStack
+   undoIdeArm
+end preOpenStack
+
+command undoIdeArm
+   if sStarted then exit undoIdeArm
+   put true into sStarted
+   logLine "armed on" && the platform && the version
+   send "undoIdeWait 0" to me in 10 seconds
+end undoIdeArm
+
+command logLine pLine
+   local tFile
+   put $UNDO_IDE_LOG into tFile
+   if tFile is empty then exit logLine
+   open file tFile for append
+   write pLine & return to file tFile
+   close file tFile
+end logLine
+
+command undoIdeWait pTries
+   if "revMenubar" is not among the lines of the openStacks and pTries < 60 then
+      send "undoIdeWait" && (pTries + 1) to me in 5 seconds
+      exit undoIdeWait
+   end if
+   logLine "ide ready after tries:" && pTries
+   send "undoIdeRun" to me in 15 seconds
+end undoIdeWait
+
+function S
+   return "stack" && quote & "UndoIDE" & quote
+end S
+
+function sig
+   local tSig, tStack, tSubs
+   put S() into tStack
+   put the substacks of tStack into tSubs
+   replace return with "," in tSubs
+   put "subs[" & tSubs & "] cards" && the number of cards of tStack & return into tSig
+   repeat with c = 1 to the number of cards of tStack
+      put "card" && c && the short name of card c of tStack & return after tSig
+      repeat with i = 1 to the number of controls of card c of tStack
+         put "  " & i && word 1 of the name of control i of card c of tStack && the short name of control i of card c of tStack \
+               && word 1 of the owner of control i of card c of tStack && the rect of control i of card c of tStack after tSig
+         if word 1 of the name of control i of card c of tStack is "button" then
+            put " [" & the label of control i of card c of tStack & "]" after tSig
+         end if
+         put return after tSig
+      end repeat
+   end repeat
+   return tSig
+end sig
+
+command act pName, pScript
+   local tError
+   try
+      do pScript
+   catch tError
+      logLine "ERROR in" && pName & ":" && line 1 of tError
+   end try
+   wait 1300 milliseconds with messages
+   add 1 to sCount
+   put sig() into sSig[sCount]
+   put pName into sSig[sCount, "name"]
+   if sSig[sCount] is sSig[sCount - 1] then
+      logLine "WARN" && pName && "changed nothing"
+   else
+      logLine "did " && pName
+   end if
+end act
+
+command check pName, pGot, pWant
+   if pGot is pWant then
+      add 1 to sOk
+      logLine "ok   " & pName
+   else
+      add 1 to sFail
+      logLine "FAIL " & pName & cr & "--- got" & cr & pGot & "--- want" & cr & pWant
+   end if
+end check
+
+command undoIdeRun
+   local tError, tStack, tB1, tB2, tF1
+   put 0 into sOk
+   put 0 into sFail
+   put 0 into sCount
+   put S() into tStack
+   try
+      create stack "UndoIDE"
+      set the rect of stack "UndoIDE" to 0,0,500,400
+      set the loc of stack "UndoIDE" to the screenLoc
+      go stack "UndoIDE"
+      set the name of card 1 of stack "UndoIDE" to "One"
+      wait 2 seconds with messages
+      logLine "topStack:" && the short name of the topStack && "canUndo:" && the canUndo
+      put sig() into sSig[0]
+
+      act "create button 1", "revIDECreateObject" && quote & "com.livecode.interface.classic.button" & quote & ", the long id of" && tStack & "," && quote & "100,100" & quote
+      act "create button 2", "revIDECreateObject" && quote & "com.livecode.interface.classic.button" & quote & ", the long id of" && tStack & "," && quote & "250,100" & quote
+      act "create field", "revIDECreateObject" && quote & "com.livecode.interface.classic.field" & quote & ", the long id of" && tStack & "," && quote & "180,220" & quote
+      put "the long id of button 1 of" && tStack into tB1
+      put "the long id of button 2 of" && tStack into tB2
+      put "the long id of field 1 of" && tStack into tF1
+      act "inspector label", "revIDEPropertySet" && tB1 & "," && quote & "label" & quote & "," && quote & "Hello" & quote
+      act "align left", "revIDEAlignControls (" & tB1 & ") & return & (" & tB2 & ") & return & (" & tF1 & ")," && quote & "left" & quote
+      act "distribute", "revIDEDistributeControls (" & tB1 & ") & return & (" & tB2 & ") & return & (" & tF1 & "), false," && quote & "Edge to edge" & quote
+      act "group", "revIDEGroupObjects (" & tB1 & ") & return & (" & tB2 & ")"
+      act "ungroup", "revIDEUngroup the long id of group 1 of" && tStack
+      act "paste", "go" && tStack & "; select button 1 of" && tStack & "; copy; revIDEPaste"
+      act "send to back", "revIDESendToBack" && tB2
+      act "bring to front", "revIDEBringToFront" && tB1
+      act "delete button", "revIDEDeleteObjects the long id of button 2 of" && tStack
+      act "new card", "go" && tStack & "; revIDEActionNewCard"
+      act "button on new card", "revIDECreateObject" && quote & "com.livecode.interface.classic.button" & quote & ", the long id of" && tStack & "," && quote & "120,120" & quote
+      act "delete card", "revIDEDeleteObjects the long id of card 2 of" && tStack
+      act "new substack", "go" && tStack & "; revIDENewSubstackOfStack" && quote & "UndoIDE" & quote
+      act "delete substack", "set the defaultStack to" && quote & "UndoIDE" & quote & "; set the recordUndo to true; delete stack (line 1 of the substacks of" && tStack & "); set the recordUndo to false"
+
+      logLine "actions:" && sCount && "canUndo:" && the canUndo && "canRedo:" && the canRedo
+      repeat with i = sCount down to 1
+         dispatch "revIDEUndo" to stack "home"
+         wait 400 milliseconds with messages
+         check "undo" && sSig[i, "name"], sig(), sSig[i - 1]
+      end repeat
+      check "nothing left to undo", the canUndo, false
+      repeat with i = 1 to sCount
+         dispatch "revIDERedo" to stack "home"
+         wait 400 milliseconds with messages
+         check "redo" && sSig[i, "name"], sig(), sSig[i]
+      end repeat
+      check "nothing left to redo", the canRedo, false
+   catch tError
+      logLine "ERROR in run:" && line 1 of tError
+      add 1 to sFail
+   end try
+   logLine "DONE ok=" & sOk && "fail=" & sFail
+end undoIdeRun

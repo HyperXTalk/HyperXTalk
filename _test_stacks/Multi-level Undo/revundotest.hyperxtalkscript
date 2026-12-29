@@ -599,6 +599,38 @@ command runTests
    check "gone again", (there is a stack "UndoSubNew") & (the number of lines of the substacks of stack tMainName), "false" & tSubCount
    set the defaultStack to tMainName
 
+   -- group and ungroup keep the layers
+   local tGL0, tGL1, tGL2
+   create card "Group layers"
+   create button "Q1"
+   create button "Q2"
+   create button "Q3"
+   create button "Q4"
+   create button "Q5"
+   put layerList() into tGL0
+   set the recordUndo to true
+   group button "Q2" and button "Q4"
+   set the recordUndo to false
+   set the name of it to "QG"
+   put layerList() into tGL1
+   undo
+   check "undo group puts the controls back at their layers", layerList(), tGL0
+   redo
+   check "redo group", layerList(), tGL1
+   relayer group "QG" to back of this card
+   put layerList() into tGL1
+   select group "QG"
+   set the recordUndo to true
+   ungroup
+   set the recordUndo to false
+   put layerList() into tGL2
+   undo
+   check "undo ungroup puts the group back at its layer", layerList(), tGL1
+   redo
+   check "redo ungroup", layerList(), tGL2
+   undo
+   go card id tHomeId
+
    -- layer changes
    local tLayerCardId, tLayers0, tLayers1
    create card "Layers"
