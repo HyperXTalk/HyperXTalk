@@ -631,6 +631,61 @@ command runTests
    undo
    go card id tHomeId
 
+   -- grouping inside a group
+   local tNG0, tNG1, tNG2, tNG3
+   create card "Nested groups"
+   create button "N0"
+   create button "N1"
+   create button "N2"
+   create button "N3"
+   create button "N4"
+   group button "N1" and button "N2" and button "N3"
+   set the name of it to "NOuter"
+   put layerList() into tNG0
+   set the selectGroupedControls to true
+   select button "N1" and button "N2"
+   set the recordUndo to true
+   group
+   set the recordUndo to false
+   set the name of it to "NInner"
+   put layerList() into tNG1
+   check "group inside a group is recorded", the canUndo, true
+   undo
+   check "undo group inside a group", layerList(), tNG0
+   check "the group is whole after undo", the number of controls of group "NOuter", 3
+   redo
+   check "redo group inside a group", layerList(), tNG1
+   check "the inner group keeps its name", there is a group "NInner", true
+   undo
+   -- grouped while the outer group is edited, undone after editing ends
+   start editing group "NOuter"
+   set the recordUndo to true
+   group button "N2" and button "N3"
+   set the recordUndo to false
+   set the name of it to "NEdit"
+   put layerList() into tNG2
+   undo
+   check "undo group while editing", there is a group "NEdit", false
+   redo
+   check "redo group while editing", layerList(), tNG2
+   stop editing
+   put layerList() into tNG3
+   undo
+   check "undo after editing ends", layerList(), tNG0
+   redo
+   check "redo after editing ends", layerList(), tNG3
+   -- and the other way: made outside, undone while editing
+   start editing group "NOuter"
+   undo
+   check "undo while editing a grouping made before", there is a group "NEdit", false
+   redo
+   check "redo while editing a grouping made before", there is a group "NEdit", true
+   stop editing
+   check "after all that", layerList(), tNG3
+   undo
+   set the selectGroupedControls to false
+   go card id tHomeId
+
    -- layer changes
    local tLayerCardId, tLayers0, tLayers1
    create card "Layers"

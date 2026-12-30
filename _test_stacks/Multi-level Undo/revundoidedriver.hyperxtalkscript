@@ -121,6 +121,9 @@ command undoIdeRun
       act "align left", "revIDEAlignControls (" & tB1 & ") & return & (" & tB2 & ") & return & (" & tF1 & ")," && quote & "left" & quote
       act "distribute", "revIDEDistributeControls (" & tB1 & ") & return & (" & tB2 & ") & return & (" & tF1 & "), false," && quote & "Edge to edge" & quote
       act "group", "revIDEGroupObjects (" & tB1 & ") & return & (" & tB2 & ")"
+      act "group inside the group", "start editing group 1 of" && tStack & "; revIDEGroupObjects (the long id of button 1 of" && tStack & ") & return & (the long id of button 2 of" && tStack & "); stop editing"
+      act "ungroup inner group", "start editing group 1 of" && tStack & "; revIDEUngroup the long id of group 1 of" && tStack & "; stop editing"
+      act "regroup inside the group", "start editing group 1 of" && tStack & "; revIDEGroupObjects (the long id of button 1 of" && tStack & ") & return & (the long id of button 2 of" && tStack & "); stop editing"
       act "ungroup", "revIDEUngroup the long id of group 1 of" && tStack
       act "paste", "go" && tStack & "; select button 1 of" && tStack & "; copy; revIDEPaste"
       act "send to back", "revIDESendToBack" && tB2

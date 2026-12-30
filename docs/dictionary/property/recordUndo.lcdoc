@@ -52,7 +52,8 @@ While the <recordUndo> is true the following are recorded:
   <command> (not properties of a chunk of text in a field)
 * creating, cloning and pasting controls
 * deleting controls with the <delete> <command>
-* grouping card controls and ungrouping a group
+* grouping controls, on a card or inside a group, and ungrouping a
+  group
 * changing the layer of a control, with the <layer> <property> or the
   <relayer> <command>
 * creating and cloning a card, and deleting a card of a stack that has

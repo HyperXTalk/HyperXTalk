@@ -818,7 +818,7 @@ void MCStack::ungroup(MCGroup *source)
 
 	uint2 t_group_layer = 0;
 	if (t_record)
-		curcard->count(CT_LAYER, CT_UNDEFINED, source, t_group_layer, True);
+		t_group_layer = MCUndolist::siblingindex(source);
 
 	if (!curcard->removecontrol(source, False, True))
 		return;
@@ -853,7 +853,11 @@ void MCStack::ungroup(MCGroup *source)
 	// Otherwise it is kept for the next 'group' command to use.
 	source->setparent(this);
 	if (t_record)
+	{
+		// The record may destroy the group: it must not stay in the id cache
+		uncacheobjectbyid(source);
 		MCundos->saveungrouped(source, curcard, t_held, t_group_layer);
+	}
 	else
 		source->insertto(MCsavegroupptr);
 

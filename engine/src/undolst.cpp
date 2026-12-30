@@ -29,6 +29,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "stack.h"
 #include "dispatch.h"
 #include "card.h"
+#include "objptr.h"
 #include "group.h"
 #include "sellst.h"
 #include "paragraf.h"
@@ -234,9 +235,113 @@ static void MCUndoRestoreCardLayer(MCCard *p_card, MCControl *p_control, uint2 p
 	MCrelayergrouped = t_old_grouped;
 }
 
-// Take the group apart if it is together, or put it back together from the
-// controls it held if it is apart. Either way the same group object is used,
-// so it keeps its id, properties and script.
+// The place of a control among the controls of its parent (a card or a
+// group), counting from 0. Unlike a layer, it means the same whether or not
+// the group that holds the control is being edited.
+uint2 MCUndolist::siblingindex(MCControl *p_control)
+{
+	MCObject *t_parent = p_control->getparent();
+	uint2 t_index = 0;
+	if (t_parent == NULL)
+		return 0;
+	if (t_parent->gettype() == CT_CARD)
+	{
+		MCObjptr *t_first = static_cast<MCCard *>(t_parent)->getobjptrs();
+		MCObjptr *optr = t_first;
+		if (optr != NULL)
+			do
+			{
+				if (optr->getref() == p_control)
+					return t_index;
+				t_index++;
+				optr = optr->next();
+			}
+			while (optr != t_first);
+	}
+	else if (t_parent->gettype() == CT_GROUP)
+	{
+		MCControl *t_first = static_cast<MCGroup *>(t_parent)->getcontrols();
+		MCControl *cptr = t_first;
+		if (cptr != NULL)
+			do
+			{
+				if (cptr == p_control)
+					return t_index;
+				t_index++;
+				cptr = cptr->next();
+			}
+			while (cptr != t_first);
+	}
+	return t_index;
+}
+
+// Move a control to the given place among the controls of its parent
+static void MCUndoMoveToSiblingIndex(MCControl *p_control, uint2 p_index)
+{
+	if (p_control == NULL || !p_control->getopened())
+		return;
+	MCObject *t_parent = p_control->getparent();
+	if (t_parent == NULL)
+		return;
+
+	if (t_parent->gettype() == CT_CARD)
+	{
+		// The layer the control has when p_index others are below it
+		MCCard *t_card = static_cast<MCCard *>(t_parent);
+		uint2 t_layer = 1;
+		uint2 t_seen = 0;
+		MCObjptr *t_first = t_card->getobjptrs();
+		MCObjptr *optr = t_first;
+		if (optr != NULL)
+			do
+			{
+				MCControl *cptr = optr->getref();
+				if (cptr != p_control && cptr != NULL)
+				{
+					if (t_seen == p_index)
+						break;
+					uint2 t_span = 0;
+					cptr->count(CT_LAYER, NULL, t_span);
+					t_layer += t_span;
+					t_seen++;
+				}
+				optr = optr->next();
+			}
+			while (optr != t_first);
+		MCUndoRestoreCardLayer(t_card, p_control, t_layer);
+	}
+	else if (t_parent->gettype() == CT_GROUP)
+	{
+		// The control that is to follow it, or none for the end
+		MCGroup *t_group = static_cast<MCGroup *>(t_parent);
+		MCControl *t_target = NULL;
+		uint2 t_seen = 0;
+		MCControl *t_first = t_group->getcontrols();
+		MCControl *cptr = t_first;
+		if (cptr != NULL)
+			do
+			{
+				if (cptr != p_control)
+				{
+					if (t_seen == p_index)
+					{
+						t_target = cptr;
+						break;
+					}
+					t_seen++;
+				}
+				cptr = cptr->next();
+			}
+			while (cptr != t_first);
+		t_group->relayercontrol(p_control, t_target);
+	}
+}
+
+// Take the group apart if it is together, or make it again of the controls
+// it held. Either way the same group object is used, so it keeps its id,
+// properties and script. Its parent may be a card or another group, and need not be the
+// same kind as when the record was made: while a group is being edited its
+// controls are on a card, and they are back in the group afterwards.
 void MCUndonode::undogroup()
 {
 	MCGroup *t_group = static_cast<MCGroup *>(object);
@@ -245,7 +350,8 @@ void MCUndonode::undogroup()
 	if (savedata->type == UT_GROUP)
 	{
 		MCObject *t_parent = t_group->getparent();
-		if (t_parent == NULL || t_parent->gettype() != CT_CARD)
+		if (t_parent == NULL || !t_group->getopened() ||
+		    (t_parent->gettype() != CT_CARD && t_parent->gettype() != CT_GROUP))
 			return;
 
 		std::vector<MCObject *> t_controls;
@@ -261,17 +367,46 @@ void MCUndonode::undogroup()
 			while (cptr != t_list);
 		}
 
-		MCCard *t_group_card = static_cast<MCCard *>(t_parent);
-		uint2 t_group_layer = 0;
-		t_group_card->count(CT_LAYER, CT_UNDEFINED, t_group, t_group_layer, True);
-
+		uint2 t_group_index = MCUndolist::siblingindex(t_group);
 		MCStack *t_stack = t_group->getstack();
-		t_stack->ungroup(t_group);
-		if (t_group->getparent() != t_stack)
-			return;
 
-		// Ungrouping leaves the controls on top of the card: put each back
-		// at the layer it had before it was grouped, lowest first.
+		if (t_parent->gettype() == CT_CARD)
+		{
+			// MCStack::ungroup works on the current card
+			if (t_stack->getcurcard() != t_parent)
+				return;
+			t_stack->ungroup(t_group);
+			if (t_group->getparent() != t_stack)
+				return;
+
+			// MCStack::ungroup keeps the group for the next 'group' command
+			// to use. This one belongs to the record now.
+			t_group->remove(MCsavegroupptr);
+		}
+		else
+		{
+			MCGroup *t_outer = static_cast<MCGroup *>(t_parent);
+			MCselected->clear(True);
+			for (size_t i = 0; i < t_controls.size(); i++)
+			{
+				MCControl *cptr = static_cast<MCControl *>(t_controls[i]);
+				t_group->removecontrol(cptr, True);
+				cptr->setparent(t_outer);
+				t_outer->appendcontrol(cptr);
+			}
+			// Leaves the group closed, with the stack as its parent
+			t_outer->removecontrol(t_group, True);
+			for (size_t i = 0; i < t_controls.size(); i++)
+				MCselected->add(t_controls[i]);
+			t_stack->dirtyall();
+		}
+
+		// The group is out of the stack until it is made again, and may be
+		// destroyed with the record: the stack must not go on finding it by id
+		t_stack->uncacheobjectbyid(t_group);
+
+		// The controls are now last in the parent: put each back at the place
+		// it had before it was grouped, lowest first.
 		if (t_info->layers.size() == t_controls.size())
 		{
 			std::vector<bool> t_done(t_controls.size(), false);
@@ -282,58 +417,65 @@ void MCUndonode::undogroup()
 					if (!t_done[i] && (t_lowest == t_controls.size() || t_info->layers[i] < t_info->layers[t_lowest]))
 						t_lowest = i;
 				t_done[t_lowest] = true;
-				MCUndoRestoreCardLayer(t_group_card, static_cast<MCControl *>(t_controls[t_lowest]), t_info->layers[t_lowest]);
+				MCUndoMoveToSiblingIndex(static_cast<MCControl *>(t_controls[t_lowest]), t_info->layers[t_lowest]);
 			}
 		}
 		t_info->layers.clear();
-		t_info->group_layer = t_group_layer;
+		t_info->has_group_layer = true;
+		t_info->group_layer = t_group_index;
 
-		// MCStack::ungroup keeps the group for the next 'group' command to
-		// use. This one belongs to the record now.
-		t_group->remove(MCsavegroupptr);
-
-		t_info->card = t_parent;
 		t_info->controls = t_controls;
 		savedata->type = UT_UNGROUP;
 		return;
 	}
 
-	if (t_info->card == NULL || t_info->card->gettype() != CT_CARD)
-		return;
-	MCCard *t_card = static_cast<MCCard *>(t_info->card);
-
-	MCselected->clear(True);
-
-	// Which of the controls can go back into the group, and the layer each
-	// has now, for when the group is taken apart again
+	// Which of the controls can go back into the group: those still alive
+	// that share the parent of the first, and the place each has now, for
+	// when the group is taken apart again
+	MCObject *t_parent = NULL;
 	std::vector<MCControl *> t_members;
 	std::vector<uint2> t_layers;
 	for (size_t i = 0; i < t_info->controls.size(); i++)
 	{
 		MCControl *cptr = static_cast<MCControl *>(t_info->controls[i]);
-		if (cptr == NULL || cptr->getparent() != t_card || !cptr->getopened())
+		if (cptr == NULL || !cptr->getopened() || cptr->getparent() == NULL)
 			continue;
-		uint2 t_layer = 0;
-		t_card->count(CT_LAYER, CT_UNDEFINED, cptr, t_layer, True);
+		if (t_parent == NULL)
+		{
+			t_parent = cptr->getparent();
+			if (t_parent->gettype() != CT_CARD && t_parent->gettype() != CT_GROUP)
+				return;
+		}
+		if (cptr->getparent() != t_parent)
+			continue;
 		t_members.push_back(cptr);
-		t_layers.push_back(t_layer);
+		t_layers.push_back(MCUndolist::siblingindex(cptr));
 	}
 	if (t_members.empty())
 		return;
 
+	MCselected->clear(True);
+
 	MCControl *t_list = NULL;
 	for (size_t i = 0; i < t_members.size(); i++)
 	{
-		t_card->removecontrol(t_members[i], False, True);
-		t_members[i]->getstack()->removecontrol(t_members[i]);
+		if (t_parent->gettype() == CT_CARD)
+		{
+			static_cast<MCCard *>(t_parent)->removecontrol(t_members[i], False, True);
+			t_members[i]->getstack()->removecontrol(t_members[i]);
+		}
+		else
+			static_cast<MCGroup *>(t_parent)->removecontrol(t_members[i], True);
 		t_members[i]->appendto(t_list);
 	}
 
-	t_group->makegroup(t_list, t_card);
-	// The group is made on top of the card: back to the layer it had
-	if (t_info->group_layer != 0)
-		MCUndoRestoreCardLayer(t_card, t_group, t_info->group_layer);
+	t_group->makegroup(t_list, t_parent);
+	// The group is made last in its parent: back to the place it had
+	if (t_info->has_group_layer)
+		MCUndoMoveToSiblingIndex(t_group, t_info->group_layer);
 	MCselected->add(t_group);
+	if (t_parent->gettype() == CT_GROUP)
+		t_group->getstack()->dirtyall();
 
 	t_info->controls.clear();
 	t_info->layers = t_layers;
@@ -755,6 +897,7 @@ void MCUndolist::savegrouped(MCObject *p_group, const std::vector<uint2>& p_laye
 	us->ud.group = new (nothrow) MCUndoGroup;
 	us->ud.group->card = NULL;
 	us->ud.group->layers = p_layers;
+	us->ud.group->has_group_layer = false;
 	us->ud.group->group_layer = 0;
 	savestate(p_group, us);
 }
@@ -766,6 +909,7 @@ void MCUndolist::saveungrouped(MCObject *p_group, MCObject *p_card, const std::v
 	us->ud.group = new (nothrow) MCUndoGroup;
 	us->ud.group->card = p_card;
 	us->ud.group->controls = p_controls;
+	us->ud.group->has_group_layer = true;
 	us->ud.group->group_layer = p_group_layer;
 	savestate(p_group, us);
 }

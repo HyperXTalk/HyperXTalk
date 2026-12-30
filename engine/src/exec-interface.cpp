@@ -1982,15 +1982,10 @@ void MCInterfaceExecGroupControls(MCExecContext& ctxt, MCObjectPtr *p_controls, 
     
     // If we made it this far, the controls are ok to group.
 
-    // The layer each control has now, for undo
+    // The place each control has on the card now, for undo
     std::vector<uint2> t_undo_layers;
     for (i = 0; i < p_control_count; ++i)
-    {
-        cptr = (MCControl *)p_controls[i] . object;
-        uint2 t_undo_layer = 0;
-        cptr->getcard(p_controls[i] . part_id)->count(CT_LAYER, CT_UNDEFINED, cptr, t_undo_layer, True);
-        t_undo_layers.push_back(t_undo_layer);
-    }
+        t_undo_layers.push_back(MCUndolist::siblingindex((MCControl *)p_controls[i] . object));
 
     for (i = 0; i < p_control_count; ++i)
     {

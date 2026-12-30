@@ -377,20 +377,15 @@ Exec_stat MCSellist::group(uint2 line, uint2 pos, MCGroup*& r_group_ptr)
         
 		sort();
 		MCControl *controls = NULL;
-		// The layer each control has now, for undo
+		// The place each control has in its parent now, for undo
 		std::vector<uint2> t_undo_layers;
-		if (parent->gettype() == CT_CARD)
+		tptr = objects;
+		do
 		{
-			tptr = objects;
-			do
-			{
-				uint2 t_undo_layer = 0;
-				static_cast<MCCard *>(parent)->count(CT_LAYER, CT_UNDEFINED, tptr->m_ref, t_undo_layer, True);
-				t_undo_layers.push_back(t_undo_layer);
-				tptr = tptr->next();
-			}
-			while (tptr != objects);
+			t_undo_layers.push_back(MCUndolist::siblingindex(tptr->m_ref.GetAs<MCControl>()));
+			tptr = tptr->next();
 		}
+		while (tptr != objects);
 		while (objects != NULL)
 		{
 			tptr = objects->remove(objects);
@@ -415,8 +410,7 @@ Exec_stat MCSellist::group(uint2 line, uint2 pos, MCGroup*& r_group_ptr)
 		else
 			gptr = (MCGroup *)MCsavegroupptr->remove(MCsavegroupptr);
 		gptr->makegroup(controls, parent);
-		if (parent->gettype() == CT_CARD)
-			MCundos->savegrouped(gptr, t_undo_layers);
+		MCundos->savegrouped(gptr, t_undo_layers);
 
 		objects = new (nothrow) MCSelnode(MCObjectHandle(gptr));
 		gptr->message(MCM_selected_object_changed);
