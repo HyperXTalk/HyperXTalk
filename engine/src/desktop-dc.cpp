@@ -546,6 +546,16 @@ void MCScreenDC::enactraisewindows(void)
 	if (backdrop_enabled)
 		return;
 	
+	// HXT: Hide and release per-display extra backdrop windows. This is needed
+	// whether or not raiseWindows is active, as that only uses the primary one.
+	MCPlatformConfigureExtraBackdropWindows(nullptr, 0);
+	for (uint32_t i = 0; i < backdrop_extra_count; i++)
+	{
+		MCPlatformHideWindow(backdrop_extra_windows[i]);
+		MCPlatformReleaseWindow(backdrop_extra_windows[i]);
+	}
+	backdrop_extra_count = 0;
+
 	// If raiseWindows mode is active and there is no backdrop then resize the
 	// backdrop window and set it.
 	if (MCraisewindows)
@@ -560,14 +570,6 @@ void MCScreenDC::enactraisewindows(void)
 	{
 		MCPlatformHideWindow(backdrop_window);
         MCPlatformConfigureBackdrop(nil);
-        // HXT: Hide and release per-display extra backdrop windows.
-        MCPlatformConfigureExtraBackdropWindows(nullptr, 0);
-        for (uint32_t i = 0; i < backdrop_extra_count; i++)
-        {
-            MCPlatformHideWindow(backdrop_extra_windows[i]);
-            MCPlatformReleaseWindow(backdrop_extra_windows[i]);
-        }
-        backdrop_extra_count = 0;
 	}
 }
 
@@ -587,20 +589,25 @@ void MCScreenDC::enablebackdrop(bool p_hard)
 	MCDisplay const *t_displays;
 	uint32_t t_display_count = getdisplays(t_displays, false);
 
-	// Primary backdrop window covers display 0.
+	// Primary backdrop window covers display 0, unless the backdropScope is the
+	// number of another one.
 	MCRectangle t_rect;
 	if (t_display_count > 0)
-		t_rect = t_displays[0].viewport;
+		t_rect = t_displays[getbackdropdisplay(t_display_count, 0)].viewport;
 	else
 		MCPlatformGetScreenViewport(0, t_rect);
 	MCPlatformSetWindowProperty(backdrop_window, kMCPlatformWindowPropertyContentRect, kMCPlatformPropertyTypeRectangle, &t_rect);
 	MCPlatformConfigureBackdrop(backdrop_window);
 
-	// Create one extra window for each additional display.
+	// Create one extra window for each additional display, unless the
+	// backdropScope restricts the backdrop to a single one.
 	// Release any leftover extra windows from a previous enable call.
 	for (uint32_t i = 0; i < backdrop_extra_count; i++)
 		MCPlatformReleaseWindow(backdrop_extra_windows[i]);
 	backdrop_extra_count = 0;
+
+	if (MCbackdropscope != kMCBackdropScopeAll)
+		t_display_count = MCMin(t_display_count, 1U);
 
 	for (uint32_t i = 1; i < t_display_count && i - 1 < kBackdropExtraMax; i++)
 	{

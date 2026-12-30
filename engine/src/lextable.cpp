@@ -651,6 +651,7 @@ const LT factor_table[] =
         {"avgdev", TT_FUNCTION, F_AVG_DEV},
         {"backcolor", TT_PROPERTY, P_BACK_COLOR},
         {"backdrop", TT_PROPERTY, P_BACK_DROP},
+        {"backdropscope", TT_PROPERTY, P_BACKDROP_SCOPE},
         {"background", TT_CHUNK, CT_BACKGROUND},
         {"backgroundbehavior", TT_PROPERTY, P_BACKGROUND_BEHAVIOR},
         {"backgroundcolor", TT_PROPERTY, P_BACK_COLOR},

@@ -750,6 +750,7 @@ command revInternal__ResetPreferences
    put "1067,251,1882,827" into tPropsArray["cRevDocsRect"]
    put "Gray88" into tPropsArray["cBackDropColor"]
    put "none" into tPropsArray["cBackdrop"]
+   put "all" into tPropsArray["cBackDropScope"]
    put "false" into tPropsArray["cREVMsgShowUIFrontScripts"]
    put "false" into tPropsArray["revstack"]
    put "100" into tPropsArray["cMacOSProgressScrollbarWidth"]
@@ -1823,6 +1824,8 @@ command revInternal__InitialiseFinalSteps
    revInternal__Log "Message", "Setting up verbose debugging"
    dispatch "revVerboseDebug" to stack "revFrontScriptLibrary" with revIDEGetPreference ("cVerboseDebug")
    
+   -- Before the backdrop is shown, so that it only appears where it is wanted
+   revIDEApplyBackdropScope
    if revIDEGetPreference ("cBackDrop") is not "none" then
       revInternal__Log "Message", "Setting up backdrop"
       set the backdrop to revIDEGetPreference ("cBackDropColor")

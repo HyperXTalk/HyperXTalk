@@ -459,6 +459,7 @@ Boolean MCinlineinput = True;
 uint4 MCqtidlerate = 50;
 
 Boolean MChidebackdrop = False;
+uint32_t MCbackdropscope = kMCBackdropScopeAll;
 Boolean MCraisewindows = False;
 
 uint4 MCmajorosversion = 0;
@@ -838,6 +839,7 @@ void X_clear_globals(void)
 	MCinlineinput = True;
 	MCqtidlerate = 50;
 	MChidebackdrop = False;
+	MCbackdropscope = kMCBackdropScopeAll;
 	MCraisewindows = False;
 	MCcurtheme = nil;
 	MCsslcertificates = nil;

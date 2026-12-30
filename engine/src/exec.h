@@ -2671,6 +2671,8 @@ void MCInterfaceGetRaiseWindows(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetRaiseWindows(MCExecContext& ctxt, bool p_value);
 void MCInterfaceGetHideBackdrop(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetHideBackdrop(MCExecContext& ctxt, bool p_value);
+void MCInterfaceGetBackdropScope(MCExecContext& ctxt, MCStringRef& r_value);
+void MCInterfaceSetBackdropScope(MCExecContext& ctxt, MCStringRef p_value);
 void MCInterfaceGetDontUseNavigationServices(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetDontUseNavigationServices(MCExecContext& ctxt, bool p_value);
 

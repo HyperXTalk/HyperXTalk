@@ -124,25 +124,28 @@ Platforms: desktop, mobile, web
 Description: LiveCode script library for working with JSON, written in livecode-script and without the use of external.
 
 
-Name: JSONParser
+Name: JSONStringify
 
 Type: function
 
-Syntax: JSONParser(<pJsonString>)
+Syntax: JSONStringify(<pArray>,<pForceRootType>,<pPretty>,<pIndentSize>)
 
-Summary: Parse JSON text into a LiveCode array.
+Summary: Format a LC array into UTF-8 encoded json data.
 
 Parameters: 
 
-pJsonString: String containing UTF-8 encoded JSON text
+pArray: The array to be formatted
 
-Returns: A LiveCode array (Array).
+pForceRootType: The type to force values to.
 
-Synonyms: JSONToArray, arrayFromJson
+pPretty: Set to true to format the resulting JSON data nicely.
 
-Description:
-<JSONParser> is used to convert data encoded in JSON format into a LiveCode
-array. It parses <pJsonString> and returns resulting array.
+pIndentSize: The number of spaces per indent level when pPretty is true. The default is 2.
+
+Returns: JSON data.
+
+Description: Format a LC array into UTF-8 encoded json data.
+
 
 
 
@@ -165,21 +168,21 @@ Description: Remove unnecessary characters from JSON data.
 
 
 
-Name: beautifyJSON
+Name: validateJSON
 
 Type: function
 
-Syntax: beautifyJSON(<pJsonString>,<pIndentSize>)
+Syntax: validateJSON(<pJsonString>)
 
-Summary: JSON string formatted in a more visually pleasing way.
+Summary: Validate if a string is a valid JSON.
 
 Parameters: 
 
-pJsonString: The UTF-8 encoded JSON data to be beautify.
+pJsonString: The UTF-8 encoded JSON data to be verified.
 
-Returns: UTF-8 JSON string.
+Returns: A Boolean.
 
-Description: JSON string formatted in a more visually pleasing way.
+Description: Validate if a string is a valid JSON.
 
 
 
@@ -230,72 +233,6 @@ Description: Format a LC array into UTF-8 encoded json data.
 
 
 
-Name: JSONToArray
-
-Type: function
-
-Syntax: JSONToArray(<pJsonString>)
-
-Summary: Parse JSON text into a LiveCode array.
-
-Parameters: 
-
-pJsonString: String containing UTF-8 encoded JSON text
-
-Returns: A LiveCode array (Array).
-
-Synonyms: JSONParser, arrayFromJson
-
-Description:
-<JSONParser> is used to convert data encoded in JSON format into a LiveCode
-array. It parses <pJsonString> and returns resulting array.
-
-
-
-Name: validateJSON
-
-Type: function
-
-Syntax: validateJSON(<pJsonString>)
-
-Summary: Validate if a string is a valid JSON.
-
-Parameters: 
-
-pJsonString: The UTF-8 encoded JSON data to be verified.
-
-Returns: A Boolean.
-
-Description: Validate if a string is a valid JSON.
-
-
-
-
-Name: JSONStringify
-
-Type: function
-
-Syntax: JSONStringify(<pArray>,<pForceRootType>,<pPretty>,<pIndentSize>)
-
-Summary: Format a LC array into UTF-8 encoded json data.
-
-Parameters: 
-
-pArray: The array to be formatted
-
-pForceRootType: The type to force values to.
-
-pPretty: Set to true to format the resulting JSON data nicely.
-
-pIndentSize: The number of spaces per indent level when pPretty is true. The default is 2.
-
-Returns: JSON data.
-
-Description: Format a LC array into UTF-8 encoded json data.
-
-
-
-
 Name: arrayFromJson
 
 Type: function
@@ -315,7 +252,6 @@ Synonyms: JSONParser, JSONToArray
 Description:
 <arrayFromJson> is used to convert data encoded in JSON format into a LiveCode
 array. It parses <pJsonString> and returns resulting array.
-
 
 
 
@@ -352,6 +288,27 @@ They are now written as JSON booleans.
 
 
 
+Name: JSONParser
+
+Type: function
+
+Syntax: JSONParser(<pJsonString>)
+
+Summary: Parse JSON text into a LiveCode array.
+
+Parameters: 
+
+pJsonString: String containing UTF-8 encoded JSON text
+
+Returns: A LiveCode array (Array).
+
+Synonyms: JSONToArray, arrayFromJson
+
+Description:
+<JSONParser> is used to convert data encoded in JSON format into a LiveCode
+array. It parses <pJsonString> and returns resulting array.
+
+
 
 Name: JsonExportPretty
 
@@ -369,8 +326,26 @@ pPretty: Set to true to format the resulting JSON nicely.
 
 Returns: JSON text.
 
-Description:
-<JsonExportPretty> is the same as <JsonExport> with its first two parameters.
+Description: <JsonExportPretty> is the same as <JsonExport> with its first two parameters.
+
+
+
+
+Name: beautifyJSON
+
+Type: function
+
+Syntax: beautifyJSON(<pJsonString>,<pIndentSize>)
+
+Summary: JSON string formatted in a more visually pleasing way.
+
+Parameters: 
+
+pJsonString: The UTF-8 encoded JSON data to be beautify.
+
+Returns: UTF-8 JSON string.
+
+Description: JSON string formatted in a more visually pleasing way.
 
 
 
@@ -395,3 +370,28 @@ An object or list is parsed as <JSONParser> does. Unlike <JSONParser>,
 JSON that is a single string, number, true, false or null is returned as
 that value, and an empty object or list is returned as empty rather than
 as an array with one empty element.
+
+
+
+Name: JSONToArray
+
+Type: function
+
+Syntax: JSONToArray(<pJsonString>)
+
+Summary: Parse JSON text into a LiveCode array.
+
+Parameters: 
+
+pJsonString: String containing UTF-8 encoded JSON text
+
+Returns: A LiveCode array (Array).
+
+Synonyms: JSONParser, arrayFromJson
+
+Description:
+<JSONParser> is used to convert data encoded in JSON format into a LiveCode
+array. It parses <pJsonString> and returns resulting array.
+
+
+

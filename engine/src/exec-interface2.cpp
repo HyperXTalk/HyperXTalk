@@ -1684,6 +1684,47 @@ void MCInterfaceSetHideBackdrop(MCExecContext& ctxt, bool p_value)
 	MChidebackdrop = p_value ? True : False;
 }
 
+void MCInterfaceGetBackdropScope(MCExecContext& ctxt, MCStringRef& r_value)
+{
+	bool t_success;
+	if (MCbackdropscope == kMCBackdropScopeAll)
+		t_success = MCStringCopy(MCSTR("all"), r_value);
+	else if (MCbackdropscope == kMCBackdropScopeMain)
+		t_success = MCStringCopy(MCSTR("main"), r_value);
+	else
+		t_success = MCStringFormat(r_value, "%u", MCbackdropscope);
+
+	if (!t_success)
+		ctxt . Throw();
+}
+
+void MCInterfaceSetBackdropScope(MCExecContext& ctxt, MCStringRef p_value)
+{
+	uint4 t_scope;
+	if (MCStringIsEqualToCString(p_value, "all", kMCCompareCaseless))
+		t_scope = kMCBackdropScopeAll;
+	else if (MCStringIsEqualToCString(p_value, "main", kMCCompareCaseless))
+		t_scope = kMCBackdropScopeMain;
+	else if (!MCU_stoui4(p_value, t_scope) || t_scope == 0)
+	{
+		ctxt . LegacyThrow(EE_PROPERTY_BADENUMVALUE);
+		return;
+	}
+
+	if (t_scope == MCbackdropscope)
+		return;
+
+	MCbackdropscope = t_scope;
+
+	// Enabling the backdrop builds its windows from the current scope, so if it
+	// is showing, turn it off and on again. The color or pattern is kept.
+	if (MCbackdrop . type != kMCInterfaceBackdropTypeNone)
+	{
+		MCscreen -> disablebackdrop();
+		MCscreen -> enablebackdrop();
+	}
+}
+
 void MCInterfaceGetDontUseNavigationServices(MCExecContext& ctxt, bool& r_value)
 {
 	r_value = MCdontuseNS == True;

@@ -537,6 +537,11 @@ public:
 	virtual void configurebackdrop(const MCColor& p_colour, MCPatternRef p_pattern, MCImage *p_badge);
 	virtual void assignbackdrop(Window_mode p_mode, Window p_window);
 
+	// The index of the display that the first (or only) backdrop window covers,
+	// given the number of displays and the index of the main one. This is the
+	// main display if the backdropScope names one that is not connected.
+	static uint32_t getbackdropdisplay(uint32_t p_display_count, uint32_t p_main_display);
+
 	virtual void hidemenu();
 	virtual void hidetaskbar();
 	virtual void showmenu();

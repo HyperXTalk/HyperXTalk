@@ -1,0 +1,59 @@
+Name: backdropScope
+
+Type: property
+
+Syntax: set the backdropScope to {all | main | <screenNumber>}
+Syntax: get the backdropScope
+
+Summary:
+Specifies whether the <backdrop> covers every screen or only one of them.
+
+Introduced: 0.9.18
+
+OS: mac, windows, linux
+
+Platforms: desktop
+
+Example:
+set the backdropScope to "main"
+set the backdrop to "black"
+
+Example:
+set the backdropScope to "all"
+
+Example:
+set the backdropScope to the screen of this stack
+
+Value:
+The <backdropScope> is one of the following:
+
+- "all": the <backdrop> covers all connected screens
+- "main": the <backdrop> covers only the main screen
+- a <screenNumber>: the <backdrop> covers only that screen. Screens are
+  numbered from 1, as in the <screen> property of a stack.
+
+By default, the <backdropScope> is "all".
+
+Description:
+Use the <backdropScope> <property> to leave the other screens uncovered
+when an <application> uses the <backdrop> on a system with more than one
+screen.
+
+The main screen is the one the operating system treats as the primary
+display. If the screen with the <screenNumber> is not connected, the
+<backdrop> covers the main screen instead.
+
+If the <backdropScope> is not "all", the desktop and the windows of
+other applications can be seen behind the application's own windows on any
+other screen.
+
+If the <backdrop> is showing when you set the <backdropScope>, it changes
+immediately. Otherwise, the setting takes effect the next time the
+<backdrop> is shown. On a system with only one screen, the
+<backdropScope> has no visible effect.
+
+References: property (glossary), application (glossary),
+screen (property),
+backdrop (property), hideBackdrop (property), raiseWindows (property)
+
+Tags: ui

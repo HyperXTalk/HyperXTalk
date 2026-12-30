@@ -124,6 +124,31 @@ GdkWindow *hxt_palette_transient_parent(GdkWindow *p_requested)
     return p_requested;
 }
 
+// The number of monitors the backdrop covers: all of them, or just one if the
+// backdropScope is "main" or a screen number.  With one, the Marco spanning
+// window is not used, so the backdrop is sized to that monitor as it is
+// everywhere else.
+static int hxt_backdrop_monitor_count(GdkScreen *p_screen)
+{
+    if (MCbackdropscope != kMCBackdropScopeAll)
+        return 1;
+    int t_nmon = gdk_screen_get_n_monitors(p_screen);
+    return t_nmon < 1 ? 1 : t_nmon;
+}
+
+// The GDK monitor covered by backdrop window p_index (0 is the primary backdrop
+// window, 1..N the extra ones).  GDK's monitor 0 need not be the main monitor,
+// which matters only when a single one is covered.
+static int hxt_backdrop_monitor(GdkScreen *p_screen, int p_index)
+{
+    if (MCbackdropscope == kMCBackdropScopeAll)
+        return p_index;
+    int t_nmon = gdk_screen_get_n_monitors(p_screen);
+    int t_main = gdk_screen_get_primary_monitor(p_screen);
+    return (int)MCUIDC::getbackdropdisplay(t_nmon < 1 ? 1 : t_nmon,
+                                           t_main < 0 ? 0 : t_main);
+}
+
 // Lower all backdrop windows within the ABOVE layer.
 // HXT stacks are transient children of the backdrop, so Mutter atomically
 // keeps them above the backdrop regardless of where the backdrop sits in the layer.
@@ -507,6 +532,31 @@ void MCScreenDC::backdrop_focus_gained()
     // above ALL backdrop windows regardless of monitor.
     for (GdkWindow *stk : s_backdrop_stacks)
         do_raise(stk);
+}
+
+// Raises the stacks above the extra backdrop windows once the WM has shown them.
+// enablebackdrop() raises the stacks itself, but Mutter only shows a newly mapped
+// window a little later, so an extra backdrop then ended up above any stack on
+// its monitor (such as the menubar) until something was clicked.  The primary
+// backdrop needs none of this, as the stacks are transient for it.
+static void hxt_raise_stacks_above_extra_backdrops()
+{
+    if (s_extra_backdrops.empty() || !gdk_window_is_visible(s_extra_backdrops[0]))
+        return;
+
+    // Leave things alone if the user has switched to another application.
+    if (s_last_active_xwin != None)
+    {
+        GdkWindow *t_active = x11::gdk_x11_window_lookup_for_display(MCdpy, s_last_active_xwin);
+        if (t_active == nullptr ||
+            (!hxt_is_backdrop_window(t_active) && MCdispatcher->findstackd(t_active) == nullptr))
+            return;
+    }
+
+    for (GdkWindow *stk : s_backdrop_stacks)
+        if (stk && !gdk_window_is_destroyed(stk) && gdk_window_is_visible(stk))
+            gdk_window_raise(stk);
+    gdk_display_flush(MCdpy);
 }
 
 // Called when a non-HXT window becomes active (_NET_ACTIVE_WINDOW changed).
@@ -2333,6 +2383,17 @@ static void paint_backdrop_gdk_window(GdkWindow *p_win,
     paint_backdrop_pattern(p_win, p_w, p_h, p_pixmap);
 }
 
+// True if p_gdkwin is still one of the backdrop windows, with the X window it had
+// when a deferred timer below was scheduled.  Enabling the backdrop again before
+// the timer fires (for example by setting the backdropScope just after the
+// backdrop) destroys the old windows, and using one of those X windows would
+// raise a BadWindow error, which GDK treats as fatal.
+static bool hxt_is_live_backdrop(GdkWindow *p_gdkwin, x11::Window p_xwin)
+{
+    return hxt_is_backdrop_window(p_gdkwin)
+        && x11::gdk_x11_window_get_xid(p_gdkwin) == p_xwin;
+}
+
 // Repaint one backdrop window from the deferred timers below.  p_w / p_h are
 // PHYSICAL pixels, as the timers track geometry in X11 coordinates.
 static void hxt_deferred_repaint_one(x11::Display *p_xdpy, x11::Window p_xwin,
@@ -2380,8 +2441,7 @@ void MCScreenDC::createbackdrop_window(void)
     s_extra_backdrops.clear();
 
     GdkScreen *t_screen = gdk_display_get_default_screen(MCdpy);
-    int t_nmon = gdk_screen_get_n_monitors(t_screen);
-    if (t_nmon < 1) t_nmon = 1;
+    int t_nmon = hxt_backdrop_monitor_count(t_screen);
 
     // On Marco/Muffin with multiple monitors: create ONE window spanning the
     // bounding box of all monitor workareas instead of per-monitor windows.
@@ -2444,7 +2504,7 @@ void MCScreenDC::createbackdrop_window(void)
         for (int i = 0; i < t_nmon; i++)
         {
             GdkRectangle t_geom = {0, 0, 1920, 1080};
-            gdk_screen_get_monitor_workarea(t_screen, i, &t_geom);
+            gdk_screen_get_monitor_workarea(t_screen, hxt_backdrop_monitor(t_screen, i), &t_geom);
 
             GdkWindowAttr gdkwa;
             gdkwa.event_mask = GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK
@@ -2588,8 +2648,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
         // window per monitor at that monitor's workarea.
         {
             GdkScreen *t_screen = gdk_display_get_default_screen(dpy);
-            int t_nmon = gdk_screen_get_n_monitors(t_screen);
-            if (t_nmon < 1) t_nmon = 1;
+            int t_nmon = hxt_backdrop_monitor_count(t_screen);
 
             if (s_wm_is_marco && s_extra_backdrops.empty() && t_nmon > 1)
             {
@@ -2618,7 +2677,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                 for (int i = 0; i < t_nmon; i++)
                 {
                     GdkRectangle t_geom = {0, 0, 1920, 1080};
-                    gdk_screen_get_monitor_workarea(t_screen, i, &t_geom);
+                    gdk_screen_get_monitor_workarea(t_screen, hxt_backdrop_monitor(t_screen, i), &t_geom);
                     Window t_win = (i == 0) ? backdrop
                                  : ((i - 1) < (int)s_extra_backdrops.size()
                                     ? s_extra_backdrops[i - 1] : DNULL);
@@ -2646,6 +2705,14 @@ void MCScreenDC::enablebackdrop(bool p_hard)
 	}
     // MDW [17323] - refresh *after* the gdk calls
     MCstacks -> refresh();
+
+    // Raise the stacks again as soon as the WM is likely to have shown the extra
+    // backdrops.  The deferred repaints below do so too, in case it was slower.
+    if (!s_extra_backdrops.empty())
+        g_timeout_add(50, +[](gpointer) -> gboolean {
+            hxt_raise_stacks_above_extra_backdrops();
+            return G_SOURCE_REMOVE;
+        }, nullptr);
 
     // Deferred repaint + position check (200ms): paints all backdrops after the
     // GLib main loop has had a chance to run.
@@ -2679,8 +2746,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
         bd->count = 0;
         {
             GdkScreen *t_sc = gdk_display_get_default_screen(dpy);
-            int t_nmon_bd = gdk_screen_get_n_monitors(t_sc);
-            if (t_nmon_bd < 1) t_nmon_bd = 1;
+            int t_nmon_bd = hxt_backdrop_monitor_count(t_sc);
             int t_s0 = gdk_window_get_scale_factor(s_primary_backdrop);
             bd->xwin[0] = x11::gdk_x11_window_get_xid(s_primary_backdrop);
             bd->gwin[0] = s_primary_backdrop;
@@ -2709,9 +2775,10 @@ void MCScreenDC::enablebackdrop(bool p_hard)
             }
             else
             {
-                // Per-monitor: primary targets monitor 0 workarea.
+                // Per-monitor: the primary backdrop targets the first monitor
+                // covered, which is the only one unless the scope is "all".
                 GdkRectangle t_g0 = {0, 0, 1920, 1080};
-                gdk_screen_get_monitor_workarea(t_sc, 0, &t_g0);
+                gdk_screen_get_monitor_workarea(t_sc, hxt_backdrop_monitor(t_sc, 0), &t_g0);
                 bd->tx[0] = t_g0.x * t_s0; bd->ty[0] = t_g0.y * t_s0;
                 bd->tw[0] = t_g0.width * t_s0; bd->th[0] = t_g0.height * t_s0;
                 // Extra backdrops (monitors 1..N)
@@ -2740,6 +2807,9 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                 x11::Atom t_mra = s_net_moveresize_window_atom;
                 for (int i = 0; i < d->count; i++)
                 {
+                    if (!hxt_is_live_backdrop(d->gwin[i], d->xwin[i]))
+                        continue;
+
                     // Check actual position; send corrective move if Mutter shifted it.
                     x11::Window t_root_r; int t_gx = 0, t_gy = 0;
                     unsigned int t_gw = 0, t_gh = 0, t_gbw = 0, t_gd_v = 0;
@@ -2772,6 +2842,7 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                                              d->tw[i], d->th[i], d->pixel);
                 }
                 x11::XFlush(d->xdpy);
+                hxt_raise_stacks_above_extra_backdrops();
 
                 // Schedule a follow-up repaint at +300ms so the paint happens AFTER
                 // any corrective _NET_MOVERESIZE_WINDOW has been processed by Mutter.
@@ -2797,11 +2868,14 @@ void MCScreenDC::enablebackdrop(bool p_hard)
                     +[](gpointer p2) -> gboolean {
                         auto *rd2 = static_cast<RepaintData*>(p2);
                         for (int i = 0; i < rd2->count; i++) {
+                            if (!hxt_is_live_backdrop(rd2->gwin[i], rd2->xwin[i]))
+                                continue;
                             hxt_deferred_repaint_one(rd2->xdpy, rd2->xwin[i],
                                                      rd2->gwin[i], rd2->tw[i],
                                                      rd2->th[i], rd2->pixel);
                         }
                         x11::XFlush(rd2->xdpy);
+                        hxt_raise_stacks_above_extra_backdrops();
                         return G_SOURCE_REMOVE;
                     },
                     rd,
@@ -2874,12 +2948,11 @@ void MCScreenDC::configurebackdrop(const MCColor& p_colour, MCPatternRef p_patte
 	// Repaint all per-monitor backdrop windows at their respective sizes.
     {
         GdkScreen *t_screen = gdk_display_get_default_screen(dpy);
-        int t_nmon = gdk_screen_get_n_monitors(t_screen);
-        if (t_nmon < 1) t_nmon = 1;
+        int t_nmon = hxt_backdrop_monitor_count(t_screen);
         for (int i = 0; i < t_nmon; i++)
         {
             GdkRectangle t_geom = {0, 0, 1920, 1080};
-            gdk_screen_get_monitor_geometry(t_screen, i, &t_geom);
+            gdk_screen_get_monitor_geometry(t_screen, hxt_backdrop_monitor(t_screen, i), &t_geom);
             Window t_win = (i == 0) ? backdrop
                          : ((i - 1) < (int)s_extra_backdrops.size()
                             ? s_extra_backdrops[i - 1] : DNULL);
