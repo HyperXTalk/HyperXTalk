@@ -73,7 +73,8 @@ MCSellist::MCSellist() :
   startx(0), starty(0),
   lastx(0), lasty(0),
   locked(false),
-  dropclone(false)
+  dropclone(false),
+  cloned(false)
 {
 }
 
@@ -376,6 +377,15 @@ Exec_stat MCSellist::group(uint2 line, uint2 pos, MCGroup*& r_group_ptr)
         
 		sort();
 		MCControl *controls = NULL;
+		// The place each control has in its parent now, for undo
+		std::vector<uint2> t_undo_layers;
+		tptr = objects;
+		do
+		{
+			t_undo_layers.push_back(MCUndolist::siblingindex(tptr->m_ref.GetAs<MCControl>()));
+			tptr = tptr->next();
+		}
+		while (tptr != objects);
 		while (objects != NULL)
 		{
 			tptr = objects->remove(objects);
@@ -400,6 +410,7 @@ Exec_stat MCSellist::group(uint2 line, uint2 pos, MCGroup*& r_group_ptr)
 		else
 			gptr = (MCGroup *)MCsavegroupptr->remove(MCsavegroupptr);
 		gptr->makegroup(controls, parent);
+		MCundos->savegrouped(gptr, t_undo_layers);
 
 		objects = new (nothrow) MCSelnode(MCObjectHandle(gptr));
 		gptr->message(MCM_selected_object_changed);
@@ -573,7 +584,7 @@ Boolean MCSellist::del()
 	if (nullptr == objects)
         return False;
 
-    MCundos->freestate();
+    MCundos->begin();
     
     MCStack *sptr = objects->m_ref->getstack();
     while (objects != NULL)
@@ -584,6 +595,7 @@ Boolean MCSellist::del()
             MCControl *cptr = tptr->m_ref.GetAs<MCControl>();
             uint2 num = 0;
             cptr->getcard()->count(CT_LAYER, CT_UNDEFINED, cptr, num, True);
+            bool t_on_card = cptr->getparent() != NULL && cptr->getparent()->gettype() == CT_CARD;
             
             bool t_del;
             if (cptr->gettype() == CT_WIDGET)
@@ -600,6 +612,7 @@ Boolean MCSellist::del()
                 Ustruct *us = new (nothrow) Ustruct;
                 us->type = UT_DELETE;
                 us->ud.layer = num;
+                us->on_card = t_on_card;
                 MCundos->savestate(cptr, us);
                 
                 tptr->m_ref = nil;
@@ -639,6 +652,7 @@ void MCSellist::startmove(int2 x, int2 y, Boolean canclone)
 	if (objects == NULL)
 		return;
 	dropclone = canclone;
+	cloned = False;
 	lastx = startx = x;
 	lasty = starty = y;
 }
@@ -670,7 +684,22 @@ void MCSellist::continuemove(int2 x, int2 y)
 								|| trect.y != cptr->getrect().y))
 				{
 					dropclone = False;
+					// The copies are the step to undo, not their move
+					Boolean t_record = MCrecordundo;
+					MCrecordundo = False;
 					MCControl *control = clone(cptr);
+					MCrecordundo = t_record;
+					MCundos->begin();
+					MCSelnode *t_copy = objects;
+					if (t_copy != NULL)
+						do
+						{
+							if (t_copy->m_ref)
+								MCundos->savecreated(t_copy->m_ref);
+							t_copy = t_copy->next();
+						}
+						while (t_copy != objects);
+					cloned = True;
 					control->setflag(False, F_LOCK_LOCATION);
 					control->mfocustake(control);
 					cptr->setstate(False, CS_MOVE);
@@ -704,8 +733,15 @@ Boolean MCSellist::endmove()
     
 	if (startx == lastx && starty == lasty)
 		return False;
+
+	if (cloned)
+	{
+		cloned = False;
+		MCundos->begin();
+		return True;
+	}
     
-	MCundos->freestate();
+	MCundos->begin();
 	MCSelnode *tptr = objects;
 	do
 	{

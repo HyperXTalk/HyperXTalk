@@ -1439,6 +1439,32 @@ void MCInterfaceSetLockMessages(MCExecContext& ctxt, bool p_value)
 	MClockmessages = p_value ? True : False;
 }
 
+void MCInterfaceGetRecordUndo(MCExecContext& ctxt, bool& r_value)
+{
+	r_value = MCrecordundo == True;
+}
+
+void MCInterfaceGetCanUndo(MCExecContext& ctxt, bool& r_value)
+{
+	r_value = MCundos->canundo();
+}
+
+void MCInterfaceGetCanRedo(MCExecContext& ctxt, bool& r_value)
+{
+	r_value = MCundos->canredo();
+}
+
+// Everything recorded between turning the recordUndo on and off again is one
+// step for undo.
+void MCInterfaceSetRecordUndo(MCExecContext& ctxt, bool p_value)
+{
+	if ((MCrecordundo == True) == p_value)
+		return;
+	MCrecordundo = p_value ? True : False;
+	MCundos->setrecordstack(p_value ? MCdefaultstackptr : nil);
+	MCundos->begin();
+}
+
 void MCInterfaceGetLockMoves(MCExecContext& ctxt, bool& r_value)
 {
 	r_value = MCscreen->getlockmoves() == True;
@@ -4174,6 +4200,9 @@ void MCInterfaceDoRelayer(MCExecContext& ctxt, int p_relation, MCObjectPtr p_sou
 		}
 	}
     
+	// While the recordUndo is on, where the control was is kept for undo
+	MCundos->savelayer(p_source . object);
+
 	// Perform the relayering.
 	bool t_success;
 	t_success = true;

@@ -1815,7 +1815,11 @@ void MCGroup::makegroup(MCControl *newcontrols, MCObject *newparent)
 	parent = newparent;
 	setcontrols(newcontrols);
 	computeminrect(False);
+	// Undoing a grouping by deleting the group would take its controls too
+	Boolean t_record = MCrecordundo;
+	MCrecordundo = False;
 	attach(OP_NONE, false);
+	MCrecordundo = t_record;
 	if (parent->gettype() == CT_CARD)
 		getcard()->relayer(this, number);
 }

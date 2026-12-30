@@ -17,6 +17,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #ifndef	CARD_H
 #define	CARD_H
 
+#include <vector>
 #include "object.h"
 
 typedef MCObjectProxy<MCCard>::Handle MCCardHandle;
@@ -94,6 +95,11 @@ public:
 	virtual void timer(MCNameRef mptr, MCParameter *params);
 
 	virtual Boolean del(bool p_check_flag);
+	// Take the card off its stack without destroying it or its controls, so
+	// that undo can put it back. r_controls gets, for each object pointer
+	// in order, the control (nil for a shared group).
+	bool delforundo(std::vector<MCControl *>& r_controls);
+	bool restorefromundo(const std::vector<MCControl *>& p_controls, uint2 p_number);
 	virtual void paste(void);
 
 	virtual Exec_stat handle(Handler_type, MCNameRef, MCParameter *, MCObject *pass_from);

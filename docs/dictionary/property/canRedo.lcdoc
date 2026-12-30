@@ -1,0 +1,34 @@
+Name: canRedo
+
+Type: property
+
+Syntax: get the canRedo
+
+Summary:
+Reports whether there is a step that the <redo> <command> can put
+back.
+
+Introduced: 0.9.17
+
+OS: mac, windows, linux
+
+Platforms: desktop
+
+Example:
+if the canRedo then redo
+
+Value (bool):
+The <canRedo> is true if a step has been undone and can be put back,
+false if not. This property is read-only and cannot be set.
+
+Description:
+Use the <canRedo> <property> to find out whether the <redo> <command>
+will do anything, for example to enable or disable a Redo menu item.
+
+The <canRedo> becomes false as soon as a new undoable action is
+performed, because that discards the steps that were undone.
+
+References: redo (command), undo (command), canUndo (property),
+recordUndo (property), undoChanged (message)
+
+Tags: ui

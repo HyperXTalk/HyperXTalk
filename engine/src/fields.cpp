@@ -546,9 +546,7 @@ Exec_stat MCField::settext(uint4 parid, MCStringRef p_text, Boolean formatted)
 	state &= ~CS_CHANGED;
 	if (opened)
 	{
-		Ustruct *us = MCundos->getstate();
-		if (us != NULL && MCundos->getobject() == this)
-			MCundos->freestate();
+		MCundos->freetext(this);
 		clearfound();
 		fdata->setparagraphs(paragraphs);
 		unselect(False, True);
@@ -655,7 +653,7 @@ Exec_stat MCField::settextindex(uint4 parid, findex_t si, findex_t ei, MCStringR
 {
 	state &= ~CS_CHANGED;
 	if (!undoing)
-		MCundos->freestate();
+		MCundos->freetext(this);
     
 	if (flags & F_SHARED_TEXT)
 		parid = 0;
@@ -1784,7 +1782,7 @@ void MCField::pastetext(MCParagraph *newtext, Boolean dodel)
 {
 	if ((flags & F_LOCK_TEXT) == 0 && !getstack()->islocked() && newtext != NULL && opened)
 	{
-		MCundos->freestate();
+		MCundos->begin();
 		deleteselection(False);
 		Ustruct *us = MCundos->getstate();
 		if (us == NULL || MCundos->getobject() != this)
@@ -1832,7 +1830,7 @@ void MCField::movetext(MCParagraph *newtext, findex_t p_to_index)
 		if (si < p_to_index)
 			p_to_index -= ei - si;
 
-		MCundos->freestate();
+		MCundos->begin();
 		deleteselection(False);
 		Ustruct *us = MCundos->getstate();
 		if (us == NULL || MCundos->getobject() != this)

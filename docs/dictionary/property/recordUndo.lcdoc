@@ -1,0 +1,70 @@
+Name: recordUndo
+
+Type: property
+
+Syntax: set the recordUndo to {true | false}
+
+Summary:
+Specifies whether changes that a <handler> makes to the objects of the
+<defaultStack> are remembered so that the <undo> <command> can take
+them back.
+
+Introduced: 0.9.17
+
+OS: mac, windows, linux
+
+Platforms: desktop
+
+Example:
+set the recordUndo to true
+set the left of button "OK" to 20
+set the label of button "OK" to "Done"
+set the recordUndo to false
+undo -- the button has its old place and label again
+
+Example:
+set the defaultStack to "My Stack"
+set the recordUndo to true
+delete button "Old" of stack "My Stack"
+set the recordUndo to false
+
+Value (bool):
+The <recordUndo> is true or false.
+By default, the <recordUndo> <property> is set to false. It is set back
+to false when the current <handler> finishes.
+
+Description:
+Use the <recordUndo> <property> to make changes that a script makes
+undoable, in the same history that holds the moves, resizes and
+deletions made with the Pointer tool.
+
+Everything that is recorded between setting the <recordUndo> to true
+and setting it to false is one step: one <undo> takes all of it back,
+and one <redo> puts all of it back.
+
+Only objects of the stack that is the <defaultStack> at the moment the
+<recordUndo> is set to true are recorded. Changes to other stacks are
+made as usual and are not remembered.
+
+While the <recordUndo> is true the following are recorded:
+
+* setting a property or custom property of an object with the <set>
+  <command> (not properties of a chunk of text in a field)
+* creating, cloning and pasting controls
+* deleting controls with the <delete> <command>
+* grouping controls, on a card or inside a group, and ungrouping a
+  group
+* changing the layer of a control, with the <layer> <property> or the
+  <relayer> <command>
+* creating and cloning a card, and deleting a card of a stack that has
+  more than one
+* deleting a substack of the <defaultStack>, and making a new stack
+  that has never been saved a substack of it
+
+A deleted control, card or substack is kept by the history, with all
+that is in it, until its step is discarded.
+
+References: undo (command), redo (command), canUndo (property),
+canRedo (property), defaultStack (property), undoChanged (message)
+
+Tags: ui

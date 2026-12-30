@@ -415,7 +415,7 @@ void MCMutableImageRep::startdraw()
 
 	state |= CS_EDITED;
 	
-	MCundos->freestate();
+	MCundos->begin();
 	Ustruct *us = new (nothrow) Ustruct;
 	us->type = UT_PAINT;
 	Lock();
@@ -1675,7 +1675,7 @@ void MCMutableImageRep::selimage()
 	MCactiveimage = m_owner;
 	MCeditingimage = m_owner;
 	state |= CS_EDITED;
-	MCundos->freestate();
+	MCundos->begin();
 	Ustruct *us = new (nothrow) Ustruct;
 	us->type = UT_PAINT;
 
@@ -1841,7 +1841,7 @@ void MCMutableImageRep::rotatesel(int2 angle)
 
 	if (clearundo)
 	{
-		MCundos->freestate();
+		MCundos->begin();
 		Ustruct *us = new (nothrow) Ustruct;
 		us->type = UT_PAINT;
         Lock();

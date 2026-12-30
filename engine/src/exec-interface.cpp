@@ -1874,6 +1874,11 @@ void MCInterfaceExecUndo(MCExecContext& ctxt)
 	MCundos->undo();
 }
 
+void MCInterfaceExecRedo(MCExecContext& ctxt)
+{
+	MCundos->redo();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 static void MCInterfaceRevertStack(MCExecContext& ctxt, MCStack *p_stack)
@@ -1976,6 +1981,12 @@ void MCInterfaceExecGroupControls(MCExecContext& ctxt, MCObjectPtr *p_controls, 
     }
     
     // If we made it this far, the controls are ok to group.
+
+    // The place each control has on the card now, for undo
+    std::vector<uint2> t_undo_layers;
+    for (i = 0; i < p_control_count; ++i)
+        t_undo_layers.push_back(MCUndolist::siblingindex((MCControl *)p_controls[i] . object));
+
     for (i = 0; i < p_control_count; ++i)
     {
         cptr = (MCControl *)p_controls[i] . object;
@@ -1991,6 +2002,7 @@ void MCInterfaceExecGroupControls(MCExecContext& ctxt, MCObjectPtr *p_controls, 
     else
         gptr = (MCGroup *)MCsavegroupptr->remove(MCsavegroupptr);
 	gptr->makegroup(controls, t_card);
+	MCundos->savegrouped(gptr, t_undo_layers);
 	
 	MCAutoValueRef t_id;
 	gptr -> names(P_LONG_ID, &t_id);
@@ -2191,6 +2203,44 @@ void MCInterfaceExecDeleteObjects(MCExecContext& ctxt, MCObjectPtr *p_objects, u
 {
 	for(uindex_t i = 0; i < p_object_count; i++)
 	{
+		// While the recordUndo is on, a deleted control is kept by the undo
+		// history instead of being destroyed.
+		if (p_objects[i] . object -> gettype() >= CT_GROUP && MCundos->recording(p_objects[i] . object))
+		{
+			MCControl *cptr = static_cast<MCControl *>(p_objects[i] . object);
+			uint2 num = 0;
+			cptr->getcard()->count(CT_LAYER, CT_UNDEFINED, cptr, num, True);
+			bool t_on_card = cptr->getparent() != NULL && cptr->getparent()->gettype() == CT_CARD;
+
+			bool t_del;
+			if (cptr->gettype() == CT_WIDGET)
+				t_del = static_cast<MCWidget *>(cptr)->delforundo(true);
+			else
+				t_del = cptr->del(true);
+			if (!t_del)
+			{
+				ctxt . LegacyThrow(EE_CHUNK_CANTDELETEOBJECT);
+				return;
+			}
+
+			Ustruct *us = new (nothrow) Ustruct;
+			us->type = UT_DELETE;
+			us->ud.layer = num;
+			us->on_card = t_on_card;
+			MCundos->savestate(cptr, us);
+			continue;
+		}
+
+		// Likewise a deleted card, with all that is on it
+		if (p_objects[i] . object -> gettype() == CT_CARD &&
+		    MCundos->deletecard(static_cast<MCCard *>(p_objects[i] . object)))
+			continue;
+
+		// And a deleted substack
+		if (p_objects[i] . object -> gettype() == CT_STACK &&
+		    MCundos->deletestack(static_cast<MCStack *>(p_objects[i] . object)))
+			continue;
+
 		if (!p_objects[i] . object -> del(true))
 		{
 			ctxt . LegacyThrow(EE_CHUNK_CANTDELETEOBJECT);

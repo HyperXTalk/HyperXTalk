@@ -1,0 +1,821 @@
+script "revundotest"
+
+local sLog, sFails
+
+on startup
+   runAll
+   quit
+end startup
+
+on openStack
+   if the environment is "development" then send "runAllAndQuit" to me in 5 seconds
+end openStack
+
+on runAllAndQuit
+   runAll
+   quit
+end runAllAndQuit
+
+command logLine pText
+   put pText & return after sLog
+   put sLog into URL ("file:" & $UNDO_LOG)
+end logLine
+
+-- every control of this card: layer, name and owner
+function layerList
+   local tList
+   repeat with i = 1 to the number of controls
+      put i && the short name of control i && word 1 of the owner of control i & return after tList
+   end repeat
+   return tList
+end layerList
+
+command check pName, pGot, pWant
+   if pGot is pWant then
+      logLine "ok   " & pName
+   else
+      add 1 to sFails
+      logLine "FAIL " & pName & ": got [" & pGot & "] want [" & pWant & "]"
+   end if
+end check
+
+command runAll
+   put 0 into sFails
+   try
+      runTests
+   catch tErr
+      add 1 to sFails
+      logLine "ERROR " & line 1 to 3 of tErr
+   end try
+   logLine "done, failures:" && sFails
+end runAll
+
+command dragCtl pName, pDX, pDY
+   local tLoc
+   put the loc of control pName of stack "UndoT" into tLoc
+   select control pName of stack "UndoT"
+   drag from tLoc to (item 1 of tLoc + pDX),(item 2 of tLoc + pDY)
+end dragCtl
+
+command runTests
+   local tA0, tA1, tA2, tA3, tRect0, tRect1, i, tId
+
+   create stack "UndoT"
+   set the rect of stack "UndoT" to 100,100,1100,600
+   set the loc of stack "UndoT" to the screenLoc
+   go stack "UndoT"
+   set the defaultStack to "UndoT"
+   create button "A"
+   set the rect of button "A" to 100,100,200,140
+   create button "B"
+   set the rect of button "B" to 300,100,400,140
+   create field "F"
+   set the rect of field "F" to 100,300,300,400
+   create graphic "G"
+   set the rect of graphic "G" to 400,300,500,400
+   choose pointer tool
+
+   check "nothing to undo or redo at first", the canUndo & the canRedo, "falsefalse"
+
+   -- three moves
+   put the loc of button "A" into tA0
+   dragCtl "A", 40, 30
+   put the loc of button "A" into tA1
+   check "move 1 happened", tA1 is not tA0, true
+   dragCtl "A", 20, 60
+   put the loc of button "A" into tA2
+   dragCtl "A", -30, 10
+   put the loc of button "A" into tA3
+
+   -- things that used to wipe the record
+   put "set by script" into field "F"
+   choose browse tool
+   choose pointer tool
+
+   -- delete B and the field with the Delete-key path
+   put the id of button "B" into tId
+   select button "B"
+   delete
+   check "B deleted", there is a button "B", false
+   select field "F"
+   delete
+   check "F deleted", there is a field "F", false
+
+   -- one more move after the deletes
+   put the loc of graphic "G" into tRect0
+   dragCtl "G", 25, 25
+   put the loc of graphic "G" into tRect1
+
+   -- undo everything, newest first
+   undo
+   check "undo G move", the loc of graphic "G", tRect0
+   undo
+   check "undo F delete", there is a field "F", true
+   if there is a field "F" then check "F text kept", field "F", "set by script"
+   undo
+   check "undo B delete", there is a button "B", true
+   if there is a button "B" then check "B id kept", the id of button "B", tId
+   undo
+   check "undo move 3", the loc of button "A", tA2
+   undo
+   check "undo move 2", the loc of button "A", tA1
+   undo
+   check "undo move 1", the loc of button "A", tA0
+   undo
+   check "undo past the start is harmless", the loc of button "A", tA0
+
+   check "all undone: only redo is possible", the canUndo & the canRedo, "falsetrue"
+
+   -- redo it all
+   redo
+   check "redo move 1", the loc of button "A", tA1
+   redo
+   check "redo move 2", the loc of button "A", tA2
+   redo
+   check "redo move 3", the loc of button "A", tA3
+   redo
+   check "redo B delete", there is a button "B", false
+   redo
+   check "redo F delete", there is a field "F", false
+   redo
+   check "redo G move", the loc of graphic "G", tRect1
+   redo
+   check "redo past the end is harmless", the loc of graphic "G", tRect1
+
+   check "all redone: only undo is possible", the canUndo & the canRedo, "truefalse"
+
+   -- undo two, then a new action drops the redo steps
+   undo
+   undo
+   check "F back again", there is a field "F", true
+   dragCtl "A", 5, 5
+   redo
+   check "new action cleared redo", the loc of graphic "G", tRect0
+   undo
+   check "undo the new move", the loc of button "A", tA3
+
+   -- multi-object move is one step
+   select button "A"
+   select graphic "G"
+   local tGA, tGG
+   put the loc of button "A" into tGA
+   put the loc of graphic "G" into tGG
+   set the selected of button "A" to true
+   set the selected of graphic "G" to true
+   drag from tGA to (item 1 of tGA + 15),(item 2 of tGA + 15)
+   check "both moved", (the loc of button "A" is not tGA) and (the loc of graphic "G" is not tGG), true
+   undo
+   check "one undo moves both back", the loc of button "A" & "|" & the loc of graphic "G", tGA & "|" & tGG
+
+   -- typing in a field: undo and redo, and it leaves control steps alone
+   dragCtl "G", 10, 0
+   local tG2
+   put the loc of graphic "G" into tG2
+   put empty into field "F"
+   choose browse tool
+   select after text of field "F"
+   type "abc"
+   check "typed", field "F", "abc"
+   undo
+   check "undo typing", field "F", empty
+   redo
+   check "redo typing", field "F", "abc"
+   put "changed by script" into field "F"
+   undo
+   check "after script change undo skips stale text step", the loc of graphic "G" is not tG2, true
+   check "text untouched", field "F", "changed by script"
+   choose pointer tool
+
+   -- resize by a corner handle, and a click on a handle that resizes nothing
+   local tR0, tR1, tBR
+   put the rect of graphic "G" into tR0
+   select graphic "G"
+   put (item 3 of tR0 - 1),(item 4 of tR0 - 1) into tBR
+   drag from tBR to (item 1 of tBR + 40),(item 2 of tBR + 20)
+   put the rect of graphic "G" into tR1
+   check "resized", (item 3 of tR1 > item 3 of tR0) and (item 1 to 2 of tR1 is item 1 to 2 of tR0), true
+   put (item 3 of tR1 - 1),(item 4 of tR1 - 1) into tBR
+   drag from tBR to tBR
+   undo
+   check "undo resize (no empty step from the bare click)", the rect of graphic "G", tR0
+   redo
+   check "redo resize", the rect of graphic "G", tR1
+   undo
+
+   -- controls made by script while the recordUndo is on
+   local tN, tNewId, tGrpId
+   put the number of controls into tN
+   check "recordUndo starts off", the recordUndo, false
+   create button "NotRecorded"
+   set the recordUndo to true
+   create button "Made"
+   put the id of button "Made" into tNewId
+   set the recordUndo to false
+   undo
+   check "undo creation", there is a button "Made", false
+   check "unrecorded creation stays", there is a button "NotRecorded", true
+   redo
+   check "redo creation", there is a button "Made", true
+   if there is a button "Made" then check "redo keeps the id", the id of button "Made", tNewId
+
+   set the recordUndo to true
+   clone button "Made"
+   set the name of it to "Copy 1"
+   clone button "Made"
+   set the name of it to "Copy 2"
+   set the recordUndo to false
+   check "two copies", (there is a button "Copy 1") and (there is a button "Copy 2"), true
+   undo
+   check "one undo removes both copies", (there is a button "Copy 1") or (there is a button "Copy 2"), false
+   check "the original stays", there is a button "Made", true
+
+   -- a group and its parts made in one step
+   set the recordUndo to true
+   create group "Grp"
+   create button "Part 1" in group "Grp"
+   create field "Part 2" in group "Grp"
+   set the recordUndo to false
+   put the id of group "Grp" into tGrpId
+   undo
+   check "undo group creation", there is a group "Grp", false
+   check "its parts went with it", there is a button "Part 1", false
+   redo
+   check "redo group creation", there is a group "Grp", true
+   if there is a group "Grp" then check "parts are back", the number of controls of group "Grp", 2
+
+   -- properties set by script while recording
+   local tW0, tSteps
+   put the width of button "Made" into tW0
+   set the label of button "Made" to "before"
+   set the recordUndo to true
+   set the width of button "Made" to tW0 + 60
+   set the label of button "Made" to "after"
+   set the label of button "Made" to "after 2"
+   set the cNote of button "Made" to "custom"
+   set the backgroundColor of this card to "red"
+   set the recordUndo to false
+   undo
+   check "undo restores width", the width of button "Made", tW0
+   check "undo restores label to the first value", the label of button "Made", "before"
+   check "undo restores custom property", the cNote of button "Made", empty
+   check "undo restores card property", the backgroundColor of this card, empty
+   redo
+   check "redo width", the width of button "Made", tW0 + 60
+   check "redo label", the label of button "Made", "after 2"
+   check "redo custom property", the cNote of button "Made", "custom"
+   check "redo card property", the backgroundColor of this card, "red"
+   undo
+
+   -- the name reads as 'button "x"' but must go back as 'x'
+   set the recordUndo to true
+   set the name of button "Made" to "Renamed"
+   set the recordUndo to false
+   undo
+   check "undo rename", the short name of button id tNewId, "Made"
+   redo
+   check "redo rename", the short name of button id tNewId, "Renamed"
+   undo
+   check "undo rename again", the name of button id tNewId, "button" && quote & "Made" & quote
+
+   -- a control made and set up in one step is one record
+   set the recordUndo to true
+   create button "Fresh"
+   set the label of button "Fresh" to "set up"
+   set the width of button "Fresh" to 140
+   set the recordUndo to false
+   undo
+   check "undo creation with set-up", there is a button "Fresh", false
+   redo
+   check "redo creation keeps the set-up", (the label of button "Fresh") & (the width of button "Fresh"), "set up140"
+   undo
+
+   -- separate steps for different properties
+   set the recordUndo to true
+   set the height of button "Made" to 51
+   set the recordUndo to false
+   set the recordUndo to true
+   set the showName of button "Made" to false
+   set the recordUndo to false
+   undo
+   check "second step undone first", (the showName of button "Made") & (the height of button "Made"), "true51"
+   undo
+   check "then the first", the height of button "Made" is 51, false
+
+   -- the same property changed again and again in quick succession is one step
+   put the width of button "Made" into tW0
+   repeat with i = 1 to 5
+      set the recordUndo to true
+      set the width of button "Made" to tW0 + i * 10
+      set the recordUndo to false
+   end repeat
+   check "run applied", the width of button "Made", tW0 + 50
+   undo
+   check "one undo takes back the whole run", the width of button "Made", tW0
+   redo
+   check "one redo puts it back", the width of button "Made", tW0 + 50
+   undo
+
+   -- not recording: nothing to take back
+   set the width of button "Made" to tW0 + 7
+   set the recordUndo to true
+   set the recordUndo to false
+   check "unrecorded change adds no step", the width of button "Made", tW0 + 7
+   set the width of button "Made" to tW0
+
+   -- group and ungroup
+   local tIdA, tIdB, tGid
+   create button "GA"
+   create button "GB"
+   create button "GC"
+   put the id of button "GA" into tIdA
+   put the id of button "GB" into tIdB
+   put the number of controls into tN
+   set the recordUndo to true
+   group button "GA" and button "GB"
+   set the recordUndo to false
+   put the id of it into tGid
+   set the name of group id tGid to "Pair"
+   set the cMark of group "Pair" to "kept"
+   check "grouped", the number of controls of group "Pair", 2
+   undo
+   check "undo group: the group is gone", there is a group "Pair", false
+   check "undo group: its controls are on the card", (the owner of button "GA" begins with "card") and (the owner of button "GB" begins with "card"), true
+   check "undo group: control ids kept", (the id of button "GA") & "," & (the id of button "GB"), tIdA & "," & tIdB
+   check "undo group: control count", the number of controls, tN
+   redo
+   check "redo group: same group back", (there is a group "Pair") and (the id of group "Pair" is tGid), true
+   if there is a group "Pair" then
+      check "redo group: holds both again", the number of controls of group "Pair", 2
+      check "redo group: its properties kept", the cMark of group "Pair", "kept"
+   end if
+
+   select group "Pair"
+   set the recordUndo to true
+   ungroup
+   set the recordUndo to false
+   check "ungrouped", there is a group "Pair", false
+   undo
+   check "undo ungroup: same group back", (there is a group "Pair") and (the id of group "Pair" is tGid), true
+   if there is a group "Pair" then
+      check "undo ungroup: holds both", the number of controls of group "Pair", 2
+      check "undo ungroup: properties kept", the cMark of group "Pair", "kept"
+   end if
+   redo
+   check "redo ungroup", there is a group "Pair", false
+   undo
+   undo
+   check "back to grouped after undoing the ungroup, then ungrouped by undoing the group", there is a group "Pair", false
+   redo
+   redo
+   check "both redone: ungrouped", there is a group "Pair", false
+   undo
+
+   -- an unrecorded group after a recorded ungroup does not get the kept group
+   select group "Pair"
+   set the recordUndo to true
+   ungroup
+   set the recordUndo to false
+   group button "GC"
+   check "a new group is not the kept one", the id of it is tGid, false
+   undo
+   check "the kept group still comes back", (there is a group "Pair") and (the id of group "Pair" is tGid), true
+
+   -- a group still comes back after its controls were themselves undone and redone
+   set the recordUndo to true
+   create button "HA"
+   set the recordUndo to false
+   set the recordUndo to true
+   create button "HB"
+   set the recordUndo to false
+   set the recordUndo to true
+   group button "HA" and button "HB"
+   set the recordUndo to false
+   put the id of it into tGid
+   undo
+   undo
+   undo
+   check "group and both creations undone", (there is a button "HA") or (there is a button "HB"), false
+   redo
+   redo
+   check "a restored control stays on the card", (the owner of button "HA" begins with "card") and (the owner of button "HB" begins with "card"), true
+   redo
+   check "the regrouped controls are in their group", the owner of button "HA", the name of group id tGid
+   check "redo regroups restored controls", there is a group id tGid, true
+   if there is a group id tGid then
+      check "regrouped holds both", the number of controls of group id tGid, 2
+   end if
+   undo
+   undo
+   undo
+
+   -- a control deleted from inside a group goes back into that group;
+   -- one deleted from the card next to a group stays on the card
+   local tInId, tOutId, tGrpName
+   create button "KA"
+   create button "KB"
+   group button "KA" and button "KB"
+   put the name of it into tGrpName
+   put the id of button "KB" into tInId
+   create button "KC"
+   put the id of button "KC" into tOutId
+   local tOutLayer, tInLayer
+   put the layer of button "KC" into tOutLayer
+   put the layer of button "KB" into tInLayer
+   set the recordUndo to true
+   delete button "KB"
+   set the recordUndo to false
+   set the recordUndo to true
+   delete button "KC"
+   set the recordUndo to false
+   undo
+   check "control beside a group restored onto the card", the owner of button id tOutId begins with "card", true
+   undo
+   check "control restored into its group", the owner of button id tInId, tGrpName
+   check "at the layer it had in the group", the layer of button id tInId, tInLayer
+   check "and the other at the layer it had", the layer of button id tOutId, tOutLayer
+   redo
+   redo
+   check "both deleted again", (there is a button "KB") or (there is a button "KC"), false
+   undo
+   undo
+
+   -- layout changes to several controls are one step (align, distribute)
+   local tLayR1, tLayR2, tLayR3
+   create button "LA"
+   create button "LB"
+   create button "LC"
+   set the rect of button "LA" to 20,20,100,44
+   set the rect of button "LB" to 60,70,160,100
+   set the rect of button "LC" to 130,140,200,170
+   put the rect of button "LA" into tLayR1
+   put the rect of button "LB" into tLayR2
+   put the rect of button "LC" into tLayR3
+   set the recordUndo to true
+   set the left of button "LB" to the left of button "LA"
+   set the left of button "LC" to the left of button "LA"
+   set the recordUndo to false
+   set the recordUndo to true
+   set the top of button "LB" to 50
+   set the loc of button "LC" to 150,150
+   set the width of button "LC" to 90
+   set the recordUndo to false
+   undo
+   check "second layout step undone", (the left of button "LB") & "/" & (the left of button "LC") & "/" & (the top of button "LB" is 50), "20/20/false"
+   undo
+   check "first layout step undone", (the rect of button "LA") & "/" & (the rect of button "LB") & "/" & (the rect of button "LC"), tLayR1 & "/" & tLayR2 & "/" & tLayR3
+   redo
+   check "align redone", (the left of button "LB") & "/" & (the left of button "LC"), "20/20"
+   redo
+   check "second layout step redone", (the top of button "LB") & "/" & (the loc of button "LC") & "/" & (the width of button "LC"), "50/150,150/90"
+   undo
+   undo
+
+   -- deleting a card, with what is on it
+   local tCardId, tCardCount, tFldId, tHomeId, tBtnInGrpId
+   put the id of this card into tHomeId
+   put the number of cards into tCardCount
+   create card "Extra"
+   put the id of this card into tCardId
+   create field "CF"
+   put "kept text" into field "CF"
+   put the id of field "CF" into tFldId
+   create button "CG1"
+   create button "CG2"
+   group button "CG1" and button "CG2"
+   put the id of button "CG2" into tBtnInGrpId
+   set the cTag of this card to "tagged"
+   go card id tHomeId
+   create card "Extra2"
+   go card id tCardId
+   set the recordUndo to true
+   set the left of field "CF" to 77
+   set the recordUndo to false
+   local tCardNumber
+   put the number of card id tCardId into tCardNumber
+   set the recordUndo to true
+   delete card id tCardId
+   set the recordUndo to false
+   check "card deleted", (there is a card id tCardId) & (the number of cards), "false" & (tCardCount + 1)
+   check "its field is not to be found", there is a field id tFldId, false
+   undo
+   check "undo brings the card back", there is a card id tCardId, true
+   if there is a card id tCardId then
+      check "as the same number", the number of card id tCardId, tCardNumber
+      check "and it is the current card", the id of this card, tCardId
+      check "with its name and properties", (the short name of card id tCardId) & (the cTag of card id tCardId), "Extratagged"
+      check "with its controls", the number of controls of card id tCardId, 4
+      check "its field has its text", field id tFldId of card id tCardId, "kept text"
+      check "a control in its group is there", the short name of button id tBtnInGrpId of card id tCardId, "CG2"
+      undo
+      check "an earlier step on that card still undoes", the left of field id tFldId of card id tCardId is 77, false
+      redo
+      check "and redoes", the left of field id tFldId of card id tCardId, 77
+   end if
+   redo
+   check "redo deletes the card again", (there is a card id tCardId) & (the number of cards), "false" & (tCardCount + 1)
+   undo
+   check "and undo brings it back again", (there is a card id tCardId) and (there is a field id tFldId), true
+   go card id tHomeId
+
+   -- making a card, and what is put on it in the same step
+   local tNewCardId, tCardsBefore, tCloneId
+   put the number of cards into tCardsBefore
+   set the recordUndo to true
+   create card "Fresh card"
+   put the id of this card into tNewCardId
+   create button "On fresh"
+   set the label of button "On fresh" to "set up"
+   set the recordUndo to false
+   undo
+   check "undo takes the new card away", (there is a card id tNewCardId) & (the number of cards), "false" & tCardsBefore
+   check "and returns to the card before", the id of this card, tHomeId
+   redo
+   check "redo brings it back with what was put on it", (there is a card id tNewCardId) and (the label of button "On fresh" of card id tNewCardId is "set up"), true
+   set the recordUndo to true
+   clone card id tNewCardId
+   set the recordUndo to false
+   put the id of this card into tCloneId
+   check "cloned", the number of cards, tCardsBefore + 2
+   undo
+   check "undo takes the clone away", (there is a card id tCloneId) & (the number of cards), "false" & (tCardsBefore + 1)
+   redo
+   check "redo brings the clone back", (there is a card id tCloneId) and (there is a button "On fresh" of card id tCloneId), true
+   undo
+   undo
+   check "both gone", the number of cards, tCardsBefore
+   go card id tHomeId
+
+   -- the only card of a stack is not kept
+   local tSoloName
+   put the short name of the defaultStack into tSoloName
+   create stack "UndoSolo"
+   set the defaultStack to "UndoSolo"
+   set the recordUndo to true
+   delete this card of stack "UndoSolo"
+   set the recordUndo to false
+   check "only card replaced, as before", the number of cards of stack "UndoSolo", 1
+   delete stack "UndoSolo"
+   set the defaultStack to tSoloName
+
+   -- deleting a substack, and making one
+   local tMainName, tSubId, tSubCount
+   put the short name of the defaultStack into tMainName
+   put the number of lines of the substacks of stack tMainName into tSubCount
+   create stack "UndoSub"
+   set the mainStack of stack "UndoSub" to tMainName
+   set the defaultStack to "UndoSub"
+   create button "In sub"
+   create card "Sub two"
+   set the cKeep of stack "UndoSub" to "kept"
+   set the defaultStack to tMainName
+   put the id of stack "UndoSub" into tSubId
+   set the recordUndo to true
+   delete stack "UndoSub"
+   set the recordUndo to false
+   check "substack deleted", (there is a stack "UndoSub") & (the number of lines of the substacks of stack tMainName), "false" & tSubCount
+   undo
+   check "undo brings the substack back", there is a stack "UndoSub", true
+   if there is a stack "UndoSub" then
+      check "as a substack of the same stack", the mainStack of stack "UndoSub", tMainName
+      check "with its cards, controls and properties", (the number of cards of stack "UndoSub") & (there is a button "In sub" of card 1 of stack "UndoSub") & (the cKeep of stack "UndoSub"), "2truekept"
+   end if
+   redo
+   check "redo deletes it again", there is a stack "UndoSub", false
+   undo
+   check "and undo brings it back again", there is a stack "UndoSub", true
+   delete stack "UndoSub"
+   check "an unrecorded delete is for good", (there is a stack "UndoSub") & (the canRedo), "false" & "false"
+
+   create stack "UndoSubNew"
+   set the recordUndo to true
+   set the mainStack of stack "UndoSubNew" to tMainName
+   set the recordUndo to false
+   check "new substack made", the mainStack of stack "UndoSubNew", tMainName
+   undo
+   check "undo takes the new substack away", there is a stack "UndoSubNew", false
+   redo
+   check "redo brings it back", (there is a stack "UndoSubNew") and (the mainStack of stack "UndoSubNew" is tMainName), true
+   undo
+   check "gone again", (there is a stack "UndoSubNew") & (the number of lines of the substacks of stack tMainName), "false" & tSubCount
+   set the defaultStack to tMainName
+
+   -- group and ungroup keep the layers
+   local tGL0, tGL1, tGL2
+   create card "Group layers"
+   create button "Q1"
+   create button "Q2"
+   create button "Q3"
+   create button "Q4"
+   create button "Q5"
+   put layerList() into tGL0
+   set the recordUndo to true
+   group button "Q2" and button "Q4"
+   set the recordUndo to false
+   set the name of it to "QG"
+   put layerList() into tGL1
+   undo
+   check "undo group puts the controls back at their layers", layerList(), tGL0
+   redo
+   check "redo group", layerList(), tGL1
+   relayer group "QG" to back of this card
+   put layerList() into tGL1
+   select group "QG"
+   set the recordUndo to true
+   ungroup
+   set the recordUndo to false
+   put layerList() into tGL2
+   undo
+   check "undo ungroup puts the group back at its layer", layerList(), tGL1
+   redo
+   check "redo ungroup", layerList(), tGL2
+   undo
+   go card id tHomeId
+
+   -- grouping inside a group
+   local tNG0, tNG1, tNG2, tNG3
+   create card "Nested groups"
+   create button "N0"
+   create button "N1"
+   create button "N2"
+   create button "N3"
+   create button "N4"
+   group button "N1" and button "N2" and button "N3"
+   set the name of it to "NOuter"
+   put layerList() into tNG0
+   set the selectGroupedControls to true
+   select button "N1" and button "N2"
+   set the recordUndo to true
+   group
+   set the recordUndo to false
+   set the name of it to "NInner"
+   put layerList() into tNG1
+   check "group inside a group is recorded", the canUndo, true
+   undo
+   check "undo group inside a group", layerList(), tNG0
+   check "the group is whole after undo", the number of controls of group "NOuter", 3
+   redo
+   check "redo group inside a group", layerList(), tNG1
+   check "the inner group keeps its name", there is a group "NInner", true
+   undo
+   -- grouped while the outer group is edited, undone after editing ends
+   start editing group "NOuter"
+   set the recordUndo to true
+   group button "N2" and button "N3"
+   set the recordUndo to false
+   set the name of it to "NEdit"
+   put layerList() into tNG2
+   undo
+   check "undo group while editing", there is a group "NEdit", false
+   redo
+   check "redo group while editing", layerList(), tNG2
+   stop editing
+   put layerList() into tNG3
+   undo
+   check "undo after editing ends", layerList(), tNG0
+   redo
+   check "redo after editing ends", layerList(), tNG3
+   -- and the other way: made outside, undone while editing
+   start editing group "NOuter"
+   undo
+   check "undo while editing a grouping made before", there is a group "NEdit", false
+   redo
+   check "redo while editing a grouping made before", there is a group "NEdit", true
+   stop editing
+   check "after all that", layerList(), tNG3
+   undo
+   set the selectGroupedControls to false
+   go card id tHomeId
+
+   -- layer changes
+   local tLayerCardId, tLayers0, tLayers1
+   create card "Layers"
+   put the id of this card into tLayerCardId
+   create button "Z1"
+   create button "Z2"
+   create button "Z3"
+   create button "Z4"
+   group button "Z2" and button "Z3"
+   set the name of it to "ZG"
+   create button "Z5"
+   put layerList() into tLayers0
+   set the recordUndo to true
+   relayer button "Z5" to back of this card
+   set the recordUndo to false
+   check "sent to back", the layer of button "Z5", 1
+   undo
+   check "undo send to back", layerList(), tLayers0
+   redo
+   check "redo send to back", the layer of button "Z5", 1
+   undo
+   set the recordUndo to true
+   relayer button "Z1" to front of this card
+   set the recordUndo to false
+   put layerList() into tLayers1
+   undo
+   check "undo bring to front", layerList(), tLayers0
+   redo
+   check "redo bring to front", layerList(), tLayers1
+   undo
+   set the recordUndo to true
+   set the layer of button "Z4" to 1
+   set the recordUndo to false
+   undo
+   check "undo set the layer", layerList(), tLayers0
+   set the recordUndo to true
+   relayer button "Z3" to front of group "ZG"
+   relayer button "Z3" to back of group "ZG"
+   set the recordUndo to false
+   check "moved inside its group", the layer of button "Z3" < the layer of button "Z2", true
+   undo
+   check "undo a move inside a group", layerList(), tLayers0
+   set the recordUndo to true
+   relayer group "ZG" to front of this card
+   relayer button "Z1" to front of this card
+   relayer button "Z5" to back of this card
+   set the recordUndo to false
+   put layerList() into tLayers1
+   undo
+   check "undo several moves, a group among them", layerList(), tLayers0
+   redo
+   check "redo several moves", layerList(), tLayers1
+   undo
+   set the relayerGroupedControls to true
+   set the recordUndo to true
+   relayer button "Z5" to front of group "ZG"
+   set the recordUndo to false
+   set the relayerGroupedControls to false
+   check "moved into a group", the owner of button "Z5", the name of group "ZG"
+   undo
+   check "undo a move into a group", layerList(), tLayers0
+   redo
+   check "redo a move into a group", the owner of button "Z5", the name of group "ZG"
+   undo
+   go card id tHomeId
+
+   -- only the default stack at the time is recorded
+   create stack "UndoOther"
+   set the defaultStack to "UndoT"
+   set the recordUndo to true
+   create button "Mine"
+   set the defaultStack to "UndoOther"
+   create button "Elsewhere"
+   set the defaultStack to "UndoT"
+   set the recordUndo to false
+   undo
+   check "undo takes the control on the recorded stack", there is a button "Mine", false
+   check "and leaves the one made on another stack", there is a button "Elsewhere" of stack "UndoOther", true
+   redo
+   undo
+   delete stack "UndoOther"
+
+   -- deleted by script while recording
+   set the recordUndo to true
+   delete button "Made"
+   delete group "Grp"
+   set the recordUndo to false
+   check "script delete happened", (there is a button "Made") or (there is a group "Grp"), false
+   undo
+   check "undo script delete", (there is a button "Made") and (there is a group "Grp"), true
+   if there is a group "Grp" then check "group id kept", the id of group "Grp", tGrpId
+   redo
+   check "redo script delete", (there is a button "Made") or (there is a group "Grp"), false
+   undo
+
+   -- copy and paste
+   select button "Made"
+   copy
+   put the number of controls into tN
+   set the recordUndo to true
+   paste
+   set the recordUndo to false
+   check "pasted", the number of controls, tN + 1
+   undo
+   check "undo paste", the number of controls, tN
+
+   -- a control deleted by script while it has steps
+   dragCtl "A", 12, 0
+   delete button "A"
+   undo
+   undo
+   check "no crash after script delete", true, true
+
+   -- depth limit
+   repeat with i = 1 to 110
+      dragCtl "G", 4, 0
+   end repeat
+   put the loc of graphic "G" into tRect1
+   repeat 100 times
+      undo
+   end repeat
+   check "100 steps undone", item 1 of the loc of graphic "G", item 1 of tRect1 - 400
+   undo
+   check "101st does nothing more", item 1 of the loc of graphic "G", item 1 of tRect1 - 400
+
+   -- held deleted control, then the stack goes away
+   select graphic "G"
+   delete
+   delete stack "UndoT"
+   undo
+   redo
+   check "no crash after stack delete", true, true
+end runTests

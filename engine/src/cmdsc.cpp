@@ -1680,8 +1680,9 @@ void MCRecord::exec_ctxt(MCExecContext &ctxt)
     }
 }
 
-void MCRedo::exec_ctxt(MCExecContext &)
+void MCRedo::exec_ctxt(MCExecContext& ctxt)
 {
+    MCInterfaceExecRedo(ctxt);
 }
 
 MCRemove::~MCRemove()

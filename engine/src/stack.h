@@ -664,6 +664,17 @@ public:
 	Boolean islocked();
 	Boolean isiconic();
 	Boolean isediting();
+	// Close this substack and take it out of its main stack without
+	// destroying it, so that undo can put it back. r_mode gets the mode it
+	// was open in, 0 if it was closed.
+	bool detachforundo(uint2& r_mode);
+	bool reattachfromundo(uint2 p_mode);
+	// Destroy a substack that detachforundo took out
+	void destroydetached();
+	// The number of the card among the stack's cards, 0 if it is not one
+	uint2 cardnumber(MCCard *p_card);
+	// Put a card that undo kept back as the given number, and go to it
+	void restorecard(MCCard *p_card, uint2 p_number);
 	Tool gettool(MCObject *optr) const;
 	void hidecursor();
 	void setcursor(MCCursorRef newcursor, Boolean force);

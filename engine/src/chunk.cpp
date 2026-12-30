@@ -48,6 +48,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "debug.h"
 #include "variable.h"
 
+#include "undolst.h"
 #include "globals.h"
 
 #include "exec.h"
@@ -2444,7 +2445,13 @@ bool MCChunk::getsetprop(MCExecContext &ctxt, Properties which, MCNameRef index,
         if (p_is_get_operation)
             t_success = t_obj_chunk . object -> getprop(ctxt, t_obj_chunk . part_id, which, index, effective, r_value);
         else
+        {
+            // Keep the value the property has now, if changes are being
+            // recorded for undo.
+            if (!effective)
+                MCundos->saveproperty(t_obj_chunk . object, t_obj_chunk . part_id, which, index);
             t_success = t_obj_chunk . object -> setprop(ctxt, t_obj_chunk . part_id, which, index, effective, r_value);
+        }
         
         // AL-2015-03-04: [[ Bug 14737 ]] Ensure property listener is signalled.
         if (!t_success)
@@ -2560,14 +2567,20 @@ bool MCChunk::getsetcustomprop(MCExecContext &ctxt, MCNameRef p_prop_name, MCNam
             if (p_is_get_operation)
                 t_success = t_object -> getcustomprop(ctxt, t_object -> getdefaultpropsetname(), p_prop_name, *t_path, r_value);
             else
+            {
+                MCundos->savecustomproperty(t_object, t_object -> getdefaultpropsetname(), p_prop_name, *t_path);
                 t_success = t_object -> setcustomprop(ctxt, t_object -> getdefaultpropsetname(), p_prop_name, *t_path, r_value);
+            }
         }
         else
         {
             if (p_is_get_operation)
                 t_success = t_object -> getcustomprop(ctxt, p_prop_name, p_index_name, *t_path, r_value);
             else
+            {
+                MCundos->savecustomproperty(t_object, p_prop_name, p_index_name, *t_path);
                 t_success = t_object -> setcustomprop(ctxt, p_prop_name, p_index_name, *t_path, r_value);
+            }
         }
     }
     

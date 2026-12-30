@@ -1671,7 +1671,11 @@ private function revMenubarEditMenu pContext
          break
    end switch
    
-   put "&Undo/Z" & return after tEdit
+   # Undo is offered when the engine has a step to take back, or the IDE has
+   # the rects it saved before an align or distribute.
+   global gREVUndoList
+   put enableMenuItem("&Undo/Z", the canUndo or gREVUndoList is not empty) & return after tEdit
+   put enableMenuItem("&Redo/Cmd Shift Z", the canRedo) & return after tEdit
    put "-" & return after tEdit
    put enableMenuItem("Cu&t" && tSelectionLabel & "/X|cut", tSelectionLabel is not empty) & return after tEdit
    put enableMenuItem("&Copy" && tSelectionLabel & "/C|copy", tSelectionLabel is not empty) & return after tEdit
@@ -3090,6 +3094,9 @@ on revMenubarEditMenuPick pWhich
    switch pWhich
       case "Undo"
          revIDEUndo
+         break
+      case "Redo"
+         revIDERedo
          break
       case "Cut Object(s)"
       case "Cut Objects"

@@ -36,6 +36,7 @@ private:
 	int2 lastx, lasty;
 	Boolean locked;
 	Boolean dropclone;
+	Boolean cloned;
     
     void Clean();
     bool IsDeletable();

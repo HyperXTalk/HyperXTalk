@@ -420,6 +420,7 @@ Boolean MClockerrors;
 Boolean MClockmenus;
 thread_local Boolean MClockmessages;
 Boolean MClockrecent;
+Boolean MCrecordundo;
 Boolean MCtwelvetime = True;
 Boolean MCuseprivatecmap;
 Tool MCcurtool = T_BROWSE;
@@ -804,6 +805,7 @@ void X_clear_globals(void)
 	MClockmenus = False;
 	MClockmessages = False;
 	MClockrecent = False;
+	MCrecordundo = False;
 	MCtwelvetime = True;
 	MCuseprivatecmap = False;
 	MCcurtool = T_BROWSE;

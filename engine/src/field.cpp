@@ -592,7 +592,7 @@ void MCField::close()
 {
 	MCControl::close();
 	if (oldparagraphs != NULL)
-		MCundos->freeobject(this);
+		MCundos->freetext(this);
 	if (opened)
 	{
 		if (oldparagraphs != NULL)
@@ -1304,7 +1304,7 @@ Boolean MCField::mup(uint2 which, bool p_release)
 			if (state & CS_SELECTING)
 			{
 				endselection();
-				MCundos->freestate();
+				MCundos->begin();
 				signallisteners(P_HILITED_LINES);
 				message(MCM_selection_changed);
 			}
@@ -1454,7 +1454,7 @@ Boolean MCField::doubleup(uint2 which)
 		{
 			state &= ~CS_MFOCUSED;
 			endselection();
-			MCundos->freestate();
+			MCundos->begin();
 			signallisteners(P_HILITED_LINES);
 			message(MCM_selection_changed);
 			return True;
@@ -1721,8 +1721,18 @@ void MCField::undo(Ustruct *us)
 	//   the undo record is no longer valid. In the future, we need to
 	//   ensure the undo is ignored if the contents of the field has changed
 	//   through some other means (not by user interaction).
-	if (!opened)
-		return;
+	switch (us->type)
+	{
+	case UT_TYPE_TEXT:
+	case UT_MOVE_TEXT:
+	case UT_DELETE_TEXT:
+	case UT_REPLACE_TEXT:
+		if (!opened)
+			return;
+		break;
+	default:
+		break;
+	}
 	
 	// MW-2012-02-27: [[ Bug ]] Lock the screen before the undo operation so
 	//   we can issue textchanged.

@@ -44,6 +44,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "util.h"
 #include "printer.h"
 #include "license.h"
+#include "undolst.h"
 #include "globals.h"
 #include "mctheme.h"
 #include "mode.h"
@@ -800,6 +801,25 @@ void MCStack::ungroup(MCGroup *source)
 {
 	MCselected->clear(True);
 	MCControl *clist = source->getcontrols();
+
+	// If this is being recorded for undo, note what the group holds
+	bool t_record = MCundos->recording(source);
+	std::vector<MCObject *> t_held;
+	if (t_record && clist != NULL)
+	{
+		MCControl *t_held_ptr = clist;
+		do
+		{
+			t_held.push_back(t_held_ptr);
+			t_held_ptr = t_held_ptr->next();
+		}
+		while (t_held_ptr != clist);
+	}
+
+	uint2 t_group_layer = 0;
+	if (t_record)
+		t_group_layer = MCUndolist::siblingindex(source);
+
 	if (!curcard->removecontrol(source, False, True))
 		return;
 	source->setcontrols(NULL);
@@ -829,8 +849,17 @@ void MCStack::ungroup(MCGroup *source)
 	}
 	MCControl *cptr = source;
 	cptr->remove(controls);
-	source->insertto(MCsavegroupptr);
+	// The undo history keeps the group if the ungrouping is recorded.
+	// Otherwise it is kept for the next 'group' command to use.
 	source->setparent(this);
+	if (t_record)
+	{
+		// The record may destroy the group: it must not stay in the id cache
+		uncacheobjectbyid(source);
+		MCundos->saveungrouped(source, curcard, t_held, t_group_layer);
+	}
+	else
+		source->insertto(MCsavegroupptr);
 
 	// MW-2011-08-17: [[ Redraw ]] Tell the stack to dirty all of itself.
 	dirtyall();

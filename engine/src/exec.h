@@ -2369,6 +2369,7 @@ void MCInterfaceExecStopMovingObject(MCExecContext& ctxt, MCObject *p_target);
 void MCInterfaceExecType(MCExecContext& ctxt, MCStringRef p_typing, uint2 p_modifiers);
 
 void MCInterfaceExecUndo(MCExecContext& ctxt);
+void MCInterfaceExecRedo(MCExecContext& ctxt);
 
 void MCInterfaceExecUngroupObject(MCExecContext& ctxt, MCObject *p_group);
 void MCInterfaceExecUngroupSelection(MCExecContext& ctxt);
@@ -2623,6 +2624,10 @@ void MCInterfaceGetLockMenus(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetLockMenus(MCExecContext& ctxt, bool p_value);
 void MCInterfaceGetLockMessages(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetLockMessages(MCExecContext& ctxt, bool p_value);
+void MCInterfaceGetRecordUndo(MCExecContext& ctxt, bool& r_value);
+void MCInterfaceSetRecordUndo(MCExecContext& ctxt, bool p_value);
+void MCInterfaceGetCanUndo(MCExecContext& ctxt, bool& r_value);
+void MCInterfaceGetCanRedo(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceGetLockMoves(MCExecContext& ctxt, bool& r_value);
 void MCInterfaceSetLockMoves(MCExecContext& ctxt, bool p_value);
 void MCInterfaceGetLockRecent(MCExecContext& ctxt, bool& r_value);

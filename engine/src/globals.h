@@ -351,6 +351,8 @@ extern Boolean MClockerrors;
 extern Boolean MClockmenus;
 extern thread_local Boolean MClockmessages;
 extern Boolean MClockrecent;
+// Controls made or deleted by script are recorded for undo
+extern Boolean MCrecordundo;
 extern Boolean MCtwelvetime;
 extern Boolean MCuseprivatecmap;
 extern Tool MCcurtool;
