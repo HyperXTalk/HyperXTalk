@@ -1,4 +1,9 @@
 ﻿script "revErrorDisplay"
+constant kDefaultWidth = 512
+constant kDefaultHeight = 277
+constant kMinWidth = 200
+constant kMinHeight = 120
+
 on moveStack
    updateStoredRect
 end moveStack
@@ -20,48 +25,113 @@ end resizeStack
 
 # OK-2007-07-02: Bug 5203
 private command updateStoredRect
+   # Never remember a collapsed window: it would come back that way.
+   if the width of me < kMinWidth or the height of me < kMinHeight then
+      exit updateStoredRect
+   end if
    revIDESetPreference "cErrorDisplayRect", the rect of me
    revIDESetPreference "cErrorDisplayScreenRect", revIDEStackScreenRect(the short name of this stack)
 end updateStoredRect
+
+# Returns the number of the screen the point is on, or 0 if it is on none.
+private function screenOfPoint pX, pY
+   local tScreen
+   repeat with tScreen = 1 to the number of lines of the screenRects
+      if (pX,pY) is within line tScreen of the screenRects then
+         return tScreen
+      end if
+   end repeat
+   return 0
+end screenOfPoint
+
+# Returns where the window should open: the rect it had last time, as long
+# as that is still a usable place on one of the screens. The stored rect
+# used to be rescaled edge by edge against the stored screen, which gave a
+# right edge to the left of the left edge (a window a few pixels wide)
+# once the screen was smaller than, or not the same one as, the screen the
+# rect was stored on.
+private function restoredRect
+   local tRect, tOldScreenRect
+   put revIDEGetPreference("cErrorDisplayRect") into tRect
+   put revIDEGetPreference("cErrorDisplayScreenRect") into tOldScreenRect
+   
+   local tLeft, tTop, tWidth, tHeight, tStored
+   put kDefaultWidth into tWidth
+   put kDefaultHeight into tHeight
+   put false into tStored
+   if tRect is a rect then
+      if item 3 of tRect - item 1 of tRect >= kMinWidth \
+            and item 4 of tRect - item 2 of tRect >= kMinHeight then
+         put item 1 of tRect into tLeft
+         put item 2 of tRect into tTop
+         put item 3 of tRect - tLeft into tWidth
+         put item 4 of tRect - tTop into tHeight
+         put true into tStored
+      end if
+   end if
+   
+   # The screen the window goes on: the one the stored rect is on now, if
+   # any, otherwise the main one.
+   local tScreen, tOnScreen
+   put 0 into tScreen
+   if tStored then
+      put screenOfPoint(tLeft + tWidth div 2, tTop + tHeight div 2) into tScreen
+   end if
+   put tScreen is not 0 into tOnScreen
+   if not tOnScreen then put 1 into tScreen
+   
+   local tScreenRect
+   put line tScreen of the working screenRects into tScreenRect
+   if tScreenRect is not a rect then put line tScreen of the screenRects into tScreenRect
+   if tScreenRect is not a rect then put the screenRect into tScreenRect
+   if tScreenRect is not a rect then put 0,0,0,0 into tScreenRect
+   
+   local tScreenLeft, tScreenTop, tScreenWidth, tScreenHeight
+   put item 1 of tScreenRect into tScreenLeft
+   put item 2 of tScreenRect into tScreenTop
+   put item 3 of tScreenRect - tScreenLeft into tScreenWidth
+   put item 4 of tScreenRect - tScreenTop into tScreenHeight
+   
+   if tScreenWidth < kMinWidth or tScreenHeight < kMinHeight then
+      # No usable screen size to go by: leave a stored rect as it is.
+      if not tStored then
+         put 100 into tLeft
+         put 100 into tTop
+      end if
+      return tLeft, tTop, tLeft + tWidth, tTop + tHeight
+   end if
+   
+   if tStored and not tOnScreen and tOldScreenRect is a rect \
+         and item 3 of tOldScreenRect > item 1 of tOldScreenRect \
+         and item 4 of tOldScreenRect > item 2 of tOldScreenRect then
+      # The screen it was on has gone or changed size: keep the window at
+      # the same relative place on the screen it goes on now.
+      put tScreenLeft + round((tLeft - item 1 of tOldScreenRect) * tScreenWidth \
+            / (item 3 of tOldScreenRect - item 1 of tOldScreenRect)) into tLeft
+      put tScreenTop + round((tTop - item 2 of tOldScreenRect) * tScreenHeight \
+            / (item 4 of tOldScreenRect - item 2 of tOldScreenRect)) into tTop
+   else if not tOnScreen then
+      put tScreenLeft + (tScreenWidth - tWidth) div 2 into tLeft
+      put tScreenTop + (tScreenHeight - tHeight) div 2 into tTop
+   end if
+   
+   # Keep the whole window on that screen.
+   put min(tWidth, tScreenWidth) into tWidth
+   put min(tHeight, tScreenHeight) into tHeight
+   put max(tScreenLeft, min(tLeft, tScreenLeft + tScreenWidth - tWidth)) into tLeft
+   put max(tScreenTop, min(tTop, tScreenTop + tScreenHeight - tHeight)) into tTop
+   
+   return tLeft, tTop, tLeft + tWidth, tTop + tHeight
+end restoredRect
 
 # OK-2007-07-02: Bug 5203
 on preOpenStack
    revIDESubscribe "ideDesktopChanged"
    
-   local tStoredRect
-   put revIDEGetPreference("cErrorDisplayRect") into tStoredRect
-   
-   local tStoredScreenRect
-   put revIDEGetPreference("cErrorDisplayScreenRect") into tStoredScreenRect
-   
-   local tScreenRect
-   put revIDEStackScreenRect(the short name of this stack) into tScreenRect
-   
    lock messages	
-   if tStoredRect is not empty then
-      
-      if tStoredScreenRect is not empty then
-         local tLeft, tTop
-         put item 1 of tStoredRect into tLeft
-         put item 2 of tStoredRect into tTop
-         
-         local tRight, tBottom
-         put round(item 3 of tStoredRect * (item 3 of tScreenRect \
-               / item 3 of tStoredScreenRect)) into tRight
-         put round(item 4 of tStoredRect * (item 4 of tScreenRect \ 
-               / item 4 of tStoredScreenRect)) into tBottom 
-         
-         set the rect of me to tLeft, tTop, tRight, tBottom
-      else
-         set the rect of me to tStoredRect
-      end if
-      
-   else
-      set the width of me to 512
-      set the height of me to 277
-      
-      set the loc of me to (item 3 of tScreenRect - item 1 of tScreenRect) * 0.5, (item 4 of tScreenRect - item 2 of tScreenRect) * 0.5
-   end if
+   set the rect of me to restoredRect()
+   set the minWidth of me to kMinWidth
+   set the minHeight of me to kMinHeight
    
    if there is a group "errordisplay" of me then
       delete group "errordisplay" of me
