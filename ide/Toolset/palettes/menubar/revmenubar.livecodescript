@@ -254,8 +254,9 @@ on moveStack
    end if
    revIDESetPaletteRectPreference the short name of me
    ideSetWindowBoundingRect
-   # Docked layout: where the toolbar can be dragged, the panes follow it.
-   if the platform is not "MacOS" and revIDEDockIsOn() then
+   # Docked layout: the panes are always on the toolbar's screen, so they
+   # follow it wherever it is moved (by dragging, or to another screen).
+   if revIDEDockIsOn() then
       revIDEDockToolbarMoved
    end if
    

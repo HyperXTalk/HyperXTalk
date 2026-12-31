@@ -7855,6 +7855,15 @@ on revIDENewMainstack pWidth, pHeight
    put revIDEStackScreenRect(revIDEPaletteToStackName("tools"), true) into tScreenRect
    if tToolsRight < (item 3 of tScreenRect / 2) then put tToolsRight + 20 into tLeft
    else put item 1 of tScreenRect + 20 into tLeft
+
+   # In the Docked Layout the tools palette is not shown and may be on
+   # another screen than the toolbar and the panes. The new stack goes on
+   # the toolbar's screen, the same distance in from its left edge.
+   if revIDEDockIsOn() then
+      local tDockScreenRect
+      put revIDEStackScreenRect(revIDEPaletteToStackName("menubar"), true) into tDockScreenRect
+      put item 1 of tDockScreenRect + (tLeft - item 1 of tScreenRect) into tLeft
+   end if
    set the topLeft of the templateStack to tLeft,(the bottom of stack revIDEPaletteToStackName("menubar") + 40)
    
    # Create the new stack
