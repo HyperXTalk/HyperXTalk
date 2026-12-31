@@ -28,6 +28,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "card.h"
 #include "cdata.h"
 #include "scrolbar.h"
+#include "osspec.h"
 #include "field.h"
 #include "MCBlock.h"
 #include "paragraf.h"
@@ -84,6 +85,7 @@ MCPropertyInfo MCField::kProperties[] =
 	DEFINE_RW_OBJ_PROPERTY(P_AUTO_TAB, Bool, MCField, AutoTab)
 	DEFINE_RW_OBJ_PROPERTY(P_DONT_SEARCH, Bool, MCField, DontSearch)
 	DEFINE_RW_OBJ_PROPERTY(P_DONT_WRAP, Bool, MCField, DontWrap)
+	DEFINE_RW_OBJ_PROPERTY(P_LIVE_MARKDOWN, Bool, MCField, LiveMarkdown)
 	DEFINE_RW_OBJ_PROPERTY(P_FIXED_HEIGHT, Bool, MCField, FixedHeight)
 	DEFINE_RW_OBJ_PROPERTY(P_LOCK_TEXT, Bool, MCField, LockText)
 	DEFINE_RW_OBJ_PROPERTY(P_SHARED_TEXT, Bool, MCField, SharedText)
@@ -275,6 +277,9 @@ MCField::MCField()
     text_direction = kMCTextDirectionAuto;
 	label = MCValueRetain(kMCEmptyString);
     m_password_field = false;
+    m_live_markdown = false;
+    m_in_md_reveal = false;
+    m_md_cascade = false;
     m_password_toggle = false;
     m_cancel_button = false;
     m_spell_check = false;
@@ -378,6 +383,9 @@ MCField::MCField(const MCField &fref) : MCControl(fref)
 	MCValueRetain(fref.label);
 	label = fref.label;
 	m_password_field = fref.m_password_field;
+	m_live_markdown = fref.m_live_markdown;
+	m_in_md_reveal = false;
+	m_md_cascade = false;
     m_password_toggle = fref.m_password_toggle;
     m_cancel_button = fref.m_cancel_button;
     m_spell_check = false;   // spell errors are not copied; will re-check if needed
@@ -709,6 +717,9 @@ void MCField::kunfocus()
 		t_old_trans = gettransient();
 
 		state &= ~CS_KFOCUSED;
+
+		// Live Markdown: with no caret, all markup is hidden.
+		mdupdatereveal();
 
 		if (flags & F_LIST_BEHAVIOR)
 		{
@@ -1345,6 +1356,17 @@ Boolean MCField::mup(uint2 which, bool p_release)
 									linkstart = linkend = NULL;
 									if (message_with_valueref_args(MCM_link_clicked, *t_string) == ES_NORMAL)
 										return True;
+
+									// Live Markdown: if no script handled the click, open a
+									//   web or mail address.
+									if (m_live_markdown &&
+										(MCStringBeginsWithCString(*t_string, (const char_t *)"https://", kMCStringOptionCompareCaseless) ||
+										 MCStringBeginsWithCString(*t_string, (const char_t *)"http://", kMCStringOptionCompareCaseless) ||
+										 MCStringBeginsWithCString(*t_string, (const char_t *)"mailto:", kMCStringOptionCompareCaseless)))
+									{
+										MCS_launch_url(*t_string);
+										return True;
+									}
 								}
 								else
 									linkstart = linkend = NULL;
@@ -2333,6 +2355,32 @@ void MCField::do_recompute(bool p_force_layout)
 		pgptr = pgptr->next();
 	}
 	while (pgptr != paragraphs);
+
+	// Live Markdown: laying out a paragraph can change how its neighbours
+	//   should look (code fences, tables), so go round again until it settles.
+	for (uint32_t t_pass = 0; m_live_markdown && m_md_cascade && t_pass < 8; t_pass++)
+	{
+		m_md_cascade = false;
+		fixeda = fixedd = 0;
+		textwidth = 0;
+		do
+		{
+			pgptr -> layout(false);
+
+			uint2 ascent, descent, width;
+			pgptr->getmaxline(width, ascent, descent);
+			if (ascent > fixeda)
+				fixeda = ascent;
+			if (descent > fixedd)
+				fixedd = descent;
+			if (width > textwidth)
+				textwidth = width;
+			pgptr = pgptr->next();
+		}
+		while (pgptr != paragraphs);
+	}
+	m_md_cascade = false;
+
 	if (flags & F_FIXED_HEIGHT)
 	{
 		fixedheight = fheight;
@@ -2360,6 +2408,10 @@ void MCField::textchanged(void)
 {
 	if (getstate(CS_IN_TEXTCHANGED))
 		return;
+
+	// Live Markdown: keep the numbers of a numbered list in sequence.
+	if (m_live_markdown)
+		mdrenumber();
 
 	signallisteners(P_TEXT);
 
@@ -2812,6 +2864,7 @@ MCRectangle MCField::_cancelButtonIconRect() const
 #define FIELD_EXTRA_INPUTMAX        (1 << 14)
 #define FIELD_EXTRA_INPUTSTEP       (1 << 15)
 #define FIELD_EXTRA_INPUTPATTERN    (1 << 16)
+#define FIELD_EXTRA_LIVEMARKDOWN     (1 << 17)
 
 IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint32_t p_version)
 {
@@ -2924,6 +2977,10 @@ IO_stat MCField::extendedsave(MCObjectOutputStream& p_stream, uint4 p_part, uint
         t_flags |= FIELD_EXTRA_INPUTPATTERN;
         t_size += p_stream . MeasureStringRefNew(m_input_pattern, p_version >= kMCStackFileFormatVersion_7_0);
     }
+
+    // No data: the flag alone says the field is in live Markdown mode.
+    if (m_live_markdown)
+        t_flags |= FIELD_EXTRA_LIVEMARKDOWN;
 
 	IO_stat t_stat;
 	t_stat = p_stream . WriteTag(t_flags, t_size);
@@ -3195,6 +3252,9 @@ IO_stat MCField::extendedload(MCObjectInputStream& p_stream, uint32_t p_version,
             }
         }
 
+        if (t_stat == IO_NORMAL && (t_flags & FIELD_EXTRA_LIVEMARKDOWN) != 0)
+            m_live_markdown = true;
+
         if (t_stat == IO_NORMAL)
             t_stat = checkloadstat(p_stream . Skip(t_length));
         
@@ -3224,6 +3284,7 @@ IO_stat MCField::save(IO_handle stream, uint4 p_part, bool p_force_ext, uint32_t
                       nalignments != 0 ||
                       keyboard_type != kMCInterfaceKeyboardTypeNone ||
                       vertical_align != kMCInterfaceFieldVerticalAlignTop ||
+                      m_live_markdown ||
                       return_key_type != kMCInterfaceReturnKeyTypeNone ||
                       m_password_field ||
                       !MCStringIsEmpty(m_hint_text) ||
