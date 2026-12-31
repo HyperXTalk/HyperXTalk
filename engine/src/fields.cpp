@@ -630,6 +630,9 @@ Exec_stat MCField::settext(uint4 parid, MCStringRef p_text, Boolean formatted)
 		pgptr->setparent(this);
 	}
 	setparagraphs(pgptr, parid);
+    // Text set by script also clears the outline of a failed input check
+    // once it passes.
+    RecheckInputInvalid();
     signallisteners(P_TEXT);
 	return ES_NORMAL;
 }
@@ -849,6 +852,9 @@ Exec_stat MCField::settextindex(uint4 parid, findex_t si, findex_t ei, MCStringR
 //        replacecursor(True, True);
 	}
     
+    // Text set by script also clears the outline of a failed input check
+    // once it passes.
+    RecheckInputInvalid();
     signallisteners(P_TEXT);
 	return ES_NORMAL;
 }
@@ -1703,6 +1709,11 @@ bool MCField::pickleselection(MCDataRef& r_string)
 // Will reflow
 void MCField::cuttext()
 {
+	// A password field never gives out its text, so there is nothing to cut:
+	// the selection stays where it is.
+	if (m_password_field)
+		return;
+
 	// MW-2012-02-16: [[ Bug ]] Bracket any actions that result in
 	//   textChanged message by a lock screen pair.
 	MCRedrawLockScreen();
@@ -1728,6 +1739,13 @@ void MCField::cuttext()
 
 void MCField::copytext()
 {
+	// A password field draws bullets but holds the real text, so copying
+	// from it would hand the password to the clipboard. This covers the
+	// copy key, the copy command and a copy of a chunk of the field. A field
+	// whose text is being shown (passwordField false) copies as usual.
+	if (m_password_field)
+		return;
+
     // Do nothing if there is nothing to copy
     if (!focusedparagraph->isselection() && firstparagraph == lastparagraph)
 		return;

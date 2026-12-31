@@ -63,6 +63,9 @@ a beep.
 > it, use the <validateField> command, which sets <the result> to the error
 > message rather than sending a message.
 
+The field is drawn with a red outline from then until its text passes
+the check.
+
 References: inputType (property), inputRequired (property),
 inputMin (property), inputMax (property), inputStep (property),
 inputPattern (property), validateField (command),

@@ -51,6 +51,13 @@ set to empty. If any constraint is violated, <the result> is set to a
 human-readable error message describing the problem, and no message is
 sent to the field.
 
+A field that fails the check is drawn with a red outline. The outline
+goes as soon as the text passes: when the user edits it, when a script
+sets it, when one of the input properties is changed, or at the next
+<validateField> that the field passes. The same outline is shown when a
+field fails the check made as the user leaves it (see
+<fieldValidationFailed>). The outline is not saved with the stack.
+
 The <validateField> command is useful when you need to check a field's
 value programmatically — for example, when a Submit button needs to
 validate several fields at once, or when you want to validate on

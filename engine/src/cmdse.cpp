@@ -398,6 +398,7 @@ void MCValidateField::exec_ctxt(MCExecContext &ctxt)
     }
     MCField *t_field = static_cast<MCField *>(t_obj);
     MCStringRef t_error = t_field->ValidateInput();
+    t_field->SetInputInvalid(t_error != nullptr);
     if (t_error != nullptr)
     {
         ctxt.SetTheResultToValue(t_error);
