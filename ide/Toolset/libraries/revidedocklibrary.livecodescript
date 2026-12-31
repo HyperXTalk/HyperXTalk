@@ -104,6 +104,9 @@ local sStagingPanes
 # True once the user has closed the docked Project Browser (Tools menu or
 # its key), until it is opened again. It is not brought back meanwhile.
 local sBrowserClosedByUser
+# True once the user has opened the docked Project Browser with no stack of
+# their own open, until they close it. It is not taken away meanwhile.
+local sBrowserOpenedByUser
 local sScriptPanesReady
 local sScriptPanesForError
 local sScriptPanesShown
@@ -502,6 +505,7 @@ command revIDEDockPaneClosedByUser pStackName
    if pStackName is not revIDEPaletteToStackName("project browser") then exit revIDEDockPaneClosedByUser
    if revIDEDockIsDetached(pStackName) then exit revIDEDockPaneClosedByUser
    put true into sBrowserClosedByUser
+   put false into sBrowserOpenedByUser
 end revIDEDockPaneClosedByUser
 
 /**
@@ -513,6 +517,12 @@ command revIDEDockPlaceBeforeShowing pStackName
    if not revIDEDockIsOn() then exit revIDEDockPlaceBeforeShowing
    if pStackName is revIDEPaletteToStackName("project browser") then
       put false into sBrowserClosedByUser
+      # Opened with no stack to go with, and not by this library: the user
+      # asked for it, and it stays until they close it.
+      if sStagingPanes is not true and not __hasUserStack() \
+            and pStackName is not among the lines of sHiddenForRun then
+         put true into sBrowserOpenedByUser
+      end if
    end if
    if not revIDEDockManages(pStackName) then exit revIDEDockPlaceBeforeShowing
    if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
@@ -563,6 +573,10 @@ moment. They are on screen together when there is a stack to work on, the
 tool is not the browse tool (Run mode) and the user has not hidden them with
 the toolbar's Inspectors button; otherwise both are out of the way and the stack
 has the whole screen.
+
+With no stack of the user's open they are not brought up, but what the user
+opens stays: the Project Browser until it is closed, and the inspector for
+as long as what it was asked to show exists (a stack of the IDE, say).
 */
 command revIDEDockEnsurePanes
    if not revIDEDockIsOn() then exit revIDEDockEnsurePanes
@@ -576,6 +590,7 @@ command revIDEDockEnsurePanes
    local tStack
    if __panesWanted() then
       __showPanesHiddenForRun
+      __closeInspectorsWithoutTarget
       
       # An inspector that is open but hidden would otherwise be reused
       # as it is, and stay hidden.
@@ -622,9 +637,24 @@ command revIDEDockEnsurePanes
          put false into sStagingPanes
       end if
    else
+      # Run mode and the Inspectors button hide every pane. With only the
+      # user's stacks missing, the panes the user opened stay.
+      local tKeepOpened, tLine
+      put __panesAllowed() into tKeepOpened
       repeat for each line tStack in __dockedStacks()
          if tStack is revIDEPaletteToStackName("message box") then next repeat
          if revIDEDockIsDetached(tStack) then next repeat
+         if tKeepOpened and __openedByUser(tStack) then
+            # Back from Run mode, or from being switched off.
+            put lineOffset(return & tStack & return, return & sHiddenForRun) into tLine
+            if tLine > 0 then
+               delete line tLine of sHiddenForRun
+               if the mode of stack tStack is not 0 and not the visible of stack tStack then
+                  show stack tStack
+               end if
+            end if
+            next repeat
+         end if
          if __isShowing(tStack) then
             hide stack tStack
             put tStack & return after sHiddenForRun
@@ -638,6 +668,39 @@ end revIDEDockEnsurePanes
 
 # Whether the Project Browser and the inspector should be on screen.
 private function __panesWanted
+   return __panesAllowed() and __hasUserStack()
+end __panesWanted
+
+# True for a docked pane the user opened with no stack of their own open:
+# the Project Browser, or an inspector that still has what it was asked to
+# show.
+private function __openedByUser pStack
+   if pStack is revIDEPaletteToStackName("project browser") then
+      return sBrowserOpenedByUser is true
+   end if
+   if pStack begins with kInspectorPrefix then
+      if there is not a stack pStack then return false
+      if the mode of stack pStack is 0 then return false
+      return __inspectorHasTarget(pStack)
+   end if
+   return false
+end __openedByUser
+
+# True if at least one of the objects an inspector is showing exists.
+private function __inspectorHasTarget pStack
+   local tObject
+   try
+      repeat for each line tObject in the cSelectedObjects of stack pStack
+         if exists(tObject) then return true
+      end repeat
+   catch tObject
+   end try
+   return false
+end __inspectorHasTarget
+
+# False while the panes are switched off whatever is open: in Run mode, by
+# the Inspectors button, or for a detached Script Editor.
+private function __panesAllowed
    if the tool is "browse tool" then return false
    if revIDEGetPreference(kDockPanesPreference) is true then return false
    # Not while a detached Script Editor is the window in front, if the
@@ -645,8 +708,8 @@ private function __panesWanted
    # them for it, and they must not be brought straight back. (A docked
    # Script Editor is a pane like the others and hides nothing.)
    if revIDEGetPreference("cSEHidePalettes") is true and __floatingEditorHasFocus() then return false
-   return __hasUserStack()
-end __panesWanted
+   return true
+end __panesAllowed
 
 # True if the keyboard is in a Script Editor. (The Script Editor is not "the
 # top stack" even when it is in front, so that cannot be used to tell.)
@@ -740,6 +803,33 @@ command revIDEDockToolChanged
    
    revIDEDockEnsurePanes
 end revIDEDockToolChanged
+
+# True if a docked pane the user opened with no stack open is there, on
+# screen or hidden by the Inspectors button.
+private function __hasPaneOpenedByUser
+   local tStack
+   repeat for each line tStack in __dockedStacks()
+      if revIDEDockIsDetached(tStack) then next repeat
+      if __openedByUser(tStack) then return true
+   end repeat
+   return false
+end __hasPaneOpenedByUser
+
+# The docked inspector is there for as long as it has something to show.
+# One left showing a stack that has since been closed is closed too. (A
+# detached inspector is the user's to open and close.)
+private command __closeInspectorsWithoutTarget
+   if revIDEDockIsDetached(kInspectorPrefix) then exit __closeInspectorsWithoutTarget
+   local tStack
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with kInspectorPrefix) then next repeat
+      if the mode of stack tStack is 0 then next repeat
+      if __isFloatedInspector(tStack) then next repeat
+      if not __inspectorHasTarget(tStack) then
+         close stack tStack
+      end if
+   end repeat
+end __closeInspectorsWithoutTarget
 
 private command __showPanesHiddenForRun
    local tStack, tHidden
@@ -2955,10 +3045,11 @@ private command __refreshToolbar pMenuBar
          set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 0
       end if
       
-      # The panes only show when there is a stack to work on and the tool
-      # is not the browse tool. At other times the button would change
-      # nothing on screen, so it is disabled, not left looking clickable.
-      if __hasUserStack() and the tool is not "browse tool" then
+      # The panes only show when there is a stack to work on, or the user
+      # opened one without, and the tool is not the browse tool. At other
+      # times the button would change nothing on screen, so it is
+      # disabled, not left looking clickable.
+      if (__hasUserStack() or __hasPaneOpenedByUser()) and the tool is not "browse tool" then
          enable button "panels" of group kToolbarGroup of pMenuBar
       else
          disable button "panels" of group kToolbarGroup of pMenuBar
