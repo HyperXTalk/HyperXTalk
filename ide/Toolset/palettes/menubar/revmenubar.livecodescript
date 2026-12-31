@@ -254,8 +254,9 @@ on moveStack
    end if
    revIDESetPaletteRectPreference the short name of me
    ideSetWindowBoundingRect
-   # Docked layout: where the toolbar can be dragged, the panes follow it.
-   if the platform is not "MacOS" and revIDEDockIsOn() then
+   # Docked layout: the panes are always on the toolbar's screen, so they
+   # follow it wherever it is moved (by dragging, or to another screen).
+   if revIDEDockIsOn() then
       revIDEDockToolbarMoved
    end if
    
@@ -697,7 +698,7 @@ on layoutMenu
    # hides the Project Browser and the inspector) comes first, then the
    # Message Box button, so that the two that show and hide things are
    # together, then Code.
-   local tItems, tPanelsLeft
+   local tItems, tPanelsLeft, tDebugLeft
    put revMenubarItems() into tItems
    if revIDEDockIsOn() then
       put "Inspector,Message Box,Code," & item 4 to -1 of tItems into tItems
@@ -746,6 +747,12 @@ on layoutMenu
 
          add tWidth to tLeft
          put false into tLastWasDivide
+         if tItem is "Code" and revIDEDockIsOn() then
+            # Docked layout: the dock library's Debug button, which shows
+            # and hides the Script Editor's lower pane, goes next to Code.
+            put tLeft into tDebugLeft
+            add revIDEDockDebugButtonWidth(the long id of me) to tLeft
+         end if
       end if
    end repeat
 
@@ -759,12 +766,14 @@ on layoutMenu
    
    # Docked layout: the tool buttons go after the toolbar\'s own, and the
    # toolbar then runs the width of the screen.
-   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft
+   revIDEDockLayoutToolbar the long id of me, tLeft, tTop, tPanelsLeft, tDebugLeft
    set the width of me to the result
    set the height of group "revMenuBar" of me to kMenuBarHeight
    set the width of group "revMenuBar" of me to the width of me
    set the topleft of group "revMenuBar" of me to 0,0
-   set the rect of button "Divider" of group "revMenuBar" of me to 0, kMenuBarHeight - kDividerWidth, tLeft + kPadding, kMenuBarHeight
+   # The line under the menus runs the width of the toolbar, which the
+   # docked layout makes wider than its own buttons.
+   set the rect of button "Divider" of group "revMenuBar" of me to 0, kMenuBarHeight - kDividerWidth, max(tLeft + kPadding, the width of me), kMenuBarHeight
    set the topleft of me to tTopLeft
    unlock messages
    
@@ -922,9 +931,12 @@ on updateButtonHilite pTargetName, pValue
       replace "-DM" with EMPTY in tTargetLabel
       set the label of tTargetLongID to tTargetLabel
    end if
-   if pValue then
+   if pValue and the cHighlightedIcon of tTargetLongID is not empty \
+         and the cHighlightedIcon of tTargetLongID is not 0 then
       set the icon of tTargetLongID to the cHighlightedIcon of tTargetLongID
    else
+      # A button with no icon of its own for the highlighted state (Code)
+      # keeps its ordinary one.
       set the icon of tTargetLongID to the cIcon of tTargetLongID
    end if
    
@@ -991,8 +1003,9 @@ on updateButtonState
    updateButtonHilite "Message Box-DM", false
    updateButtonHilite "Inspector", false
    updateButtonHilite "Inspector-DM", false
-   updateButtonHilite "Code", false
-   updateButtonHilite "Code-DM", false
+   # (On while a docked Script Editor has the middle of the screen.)
+   updateButtonHilite "Code", revIDEDockScriptEditorIsShowing()
+   updateButtonHilite "Code-DM", revIDEDockScriptEditorIsShowing()
    //   updateButtonHilite "Test", false
    //   updateButtonHilite "Sample Stacks", false
    //   updateButtonHilite "Tutorials", false
@@ -1014,9 +1027,9 @@ on updateButtonState
    local tCanInspect
    put tControlSelected or tUserStack or gRevDevelopment into tCanInspect
    
-   setToolbarButtonState "Code", tSelObj is not EMPTY
+   setToolbarButtonState "Code", tSelObj is not EMPTY or revIDEDockScriptEditorIsShowing()
    setToolbarButtonState "Inspector", tSelObj is not EMPTY
-   setToolbarButtonState "Code-DM", tSelObj is not EMPTY
+   setToolbarButtonState "Code-DM", tSelObj is not EMPTY or revIDEDockScriptEditorIsShowing()
    setToolbarButtonState "Inspector-DM", tSelObj is not EMPTY
    
    # Deal with enabled/disabled of test
@@ -1275,7 +1288,10 @@ on revMenubarMenuButtonClicked pWhich
          end if
          break
       case "Code"
-         if (the selectedObject) is empty then
+         if revIDEDockScriptEditorIsShowing() then
+            # Docked Script Editor: back to the stack being worked on.
+            revIDEDockToggleMiddle
+         else if (the selectedObject) is empty then
             revIDEActionEditScriptOfStack
          else
             revIDEActionEditScriptOfObjects

@@ -733,6 +733,14 @@ end convertTypeCodeToSyntax
 -- revAvailableHandlers / revScriptDescription reads when nothing has changed.
 local sLastCompiledScript
 local sLastCompiledObject
+local sLastCompiledResult
+
+# Compiles the current script again even if it has not changed, so that
+# its error is reported afresh.
+command scriptRecheck
+   put empty into sLastCompiledObject
+   scriptCompile getObjectID()
+end scriptRecheck
 
 command scriptCompile pObject
    lock screen
@@ -751,11 +759,21 @@ command scriptCompile pObject
    -- Early exit: if neither the script text nor the object has changed, the
    -- handler list and autocomplete description are already current.
    if tScript is sLastCompiledScript and pObject is sLastCompiledObject then
+      # The script still has the error it had: say so, as the caller goes
+      # by the result, and put the error back if the Errors pane has lost
+      # it (it is cleared when the pane is closed or the script applied).
+      if sLastCompiledResult is not empty then
+         if the cData of sePane("Errors") is empty then
+            send "addError compilation, line 1 of sLastCompiledResult, pObject" to sePane("Errors")
+         end if
+         setCompilationErrors line 1 of sLastCompiledResult, pObject
+         seSetObjectState pObject, "error"
+      end if
       set the preserveVariables to tOldPreserveVariables
       set the explicitVariables to tOldExplicitVariables
       unlock messages
       unlock screen
-      return empty
+      return sLastCompiledResult
    end if
    put tScript into sLastCompiledScript
    put pObject into sLastCompiledObject
@@ -764,6 +782,7 @@ command scriptCompile pObject
    local tDoUpdateDescription
    set the script of button "revCompileObject" of me to tScript
    put the result into tResult
+   put tResult into sLastCompiledResult
    -- if setting the script failed with explicit vars try without
    if tResult is not empty and the explicitVariables then
       set the explicitVariables to false
@@ -794,11 +813,11 @@ command scriptCompile pObject
       put "applied" into tState
    end if
    
-   send "clearErrors" to group "Errors" of the owner of me
+   send "clearErrors" to sePane("Errors")
    if tResult is empty then
       setCompilationErrors empty, pObject
    else
-      send "addError compilation, line 1 of tResult, pObject" to group "Errors" of the owner of me
+      send "addError compilation, line 1 of tResult, pObject" to sePane("Errors")
       setCompilationErrors line 1 of tResult, pObject
       put "error" into tState
    end if
@@ -2278,7 +2297,7 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
          findDispatchCallback pCallback, pCallbackTarget, "Search results found:" && tFoundCount && "with" && round(tObjectCount / tTotalObjects * 100) & "% complete"
          if the result is "cancel" then
             sePrefSet "editor,lastsearchresults", tFormattedResults & tGlobalResults
-            send "setCurrentTab Search Results" to group "Pane Tabs" of seStackId() in 0
+            send "setCurrentTab Search Results" to sePaneTabs() in 0
             exit showAllFindResults
          end if
       end if
@@ -2299,8 +2318,8 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
       end if
    end repeat
    
-   send "expandCurrentPane" to group "Panes" of seStackId()
-   send "refreshCurrentPane" to group "Panes" of seStackId()
+   send "expandCurrentPane" to sePanes()
+   send "refreshCurrentPane" to sePanes()
    
    local tNewMainstacks
    put ideMainStacks() into tNewMainstacks
@@ -2310,7 +2329,7 @@ command showAllFindResults pQuery, pIsRegExp, pUseWildCards, pWholeMatches, pIgn
    end if
    
    sePrefSet "editor,lastsearchresults", tFormattedResults & tGlobalResults
-   send "setCurrentTab Search Results" to group "Pane Tabs" of seStackId() in 0
+   send "setCurrentTab Search Results" to sePaneTabs() in 0
    
    repeat for each line tStack in tNewMainstacks
       if tStack is not among the lines of tOldMainstacks then

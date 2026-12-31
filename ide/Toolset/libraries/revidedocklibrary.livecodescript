@@ -46,6 +46,16 @@ constant kDockMinPaneHeight = 140
 constant kDockTitleBarHeight = 30
 constant kInspectorPrefix = "revPropertyInspector"
 
+# The Script Editor as a pane: see "Script Editor" below.
+constant kDockScriptPreference = "ideDockScriptEditor"
+constant kDockScriptPanesStack = "revSEDockPanes"
+# The divider between the Message Box and the script panes, and how much
+# of the strip the Message Box has (a fraction of its width).
+constant kDockStripDividerStack = "revIDEDockDividerStrip"
+constant kDockStripPreference = "ideDockStripSplit"
+constant kDockMinStripPane = 220
+constant kDockScriptPanesHeight = 109
+
 constant kToolbarGroup = "dockTools"
 constant kToolbarButtonHeight = 43
 constant kToolbarMinButtonWidth = 52
@@ -94,6 +104,13 @@ local sStagingPanes
 # True once the user has closed the docked Project Browser (Tools menu or
 # its key), until it is opened again. It is not brought back meanwhile.
 local sBrowserClosedByUser
+# True once the user has opened the docked Project Browser with no stack of
+# their own open, until they close it. It is not taken away meanwhile.
+local sBrowserOpenedByUser
+local sScriptPanesReady
+local sScriptPanesForError
+local sScriptPanesShown
+local sStripFraction, sStripLeft, sStripRight
 
 on extensionInitialize
    if the target is me then
@@ -232,6 +249,8 @@ command revIDEDockSet pOn
       __closeDivider
       __closeDivider kDockColumnDividerStack
       __closeDivider kDockMessageDividerStack
+      __closeDivider kDockStripDividerStack
+      __releaseScriptEditors
       __relayoutMenubar
       repeat for each line tStack in __dockedStacks()
          if there is not a stack tStack then next repeat
@@ -325,7 +344,26 @@ command revIDEDockLayout pWhen
    end try
 
    put false into sLayingOut
+   __keepEditorInFront
 end revIDEDockLayout
+
+# The docked Script Editor, while it shows, is in front of the stacks being
+# worked on: it is hidden (Code) to get at them. A stack can come forward
+# without being asked, as when the Message Box closes.
+private command __keepEditorInFront
+   local tEditor, tStack
+   put __scriptEditorStack() into tEditor
+   if tEditor is empty then exit __keepEditorInFront
+   repeat for each line tStack in the openStacks
+      if tStack is tEditor then exit __keepEditorInFront
+      if the mode of stack tStack is not 1 then next repeat
+      if not the visible of stack tStack then next repeat
+      if revIDEStackIsPartOfIDE(tStack) then next repeat
+      # A stack is in front of it.
+      go stack tEditor
+      exit __keepEditorInFront
+   end repeat
+end __keepEditorInFront
 
 /**
 Returns true if the named stack is one the docked layout places as a pane.
@@ -349,6 +387,9 @@ private function __paneKey pStackName
    if pStackName begins with kInspectorPrefix then return "inspector"
    if pStackName is revIDEPaletteToStackName("project browser") then return "project browser"
    if pStackName is revIDEPaletteToStackName("message box") then return "message box"
+   if pStackName begins with revIDEScriptEditorPrefix() and pStackName is __scriptEditorStack() then
+      return "script editor"
+   end if
    return empty
 end __paneKey
 
@@ -464,6 +505,7 @@ command revIDEDockPaneClosedByUser pStackName
    if pStackName is not revIDEPaletteToStackName("project browser") then exit revIDEDockPaneClosedByUser
    if revIDEDockIsDetached(pStackName) then exit revIDEDockPaneClosedByUser
    put true into sBrowserClosedByUser
+   put false into sBrowserOpenedByUser
 end revIDEDockPaneClosedByUser
 
 /**
@@ -475,6 +517,12 @@ command revIDEDockPlaceBeforeShowing pStackName
    if not revIDEDockIsOn() then exit revIDEDockPlaceBeforeShowing
    if pStackName is revIDEPaletteToStackName("project browser") then
       put false into sBrowserClosedByUser
+      # Opened with no stack to go with, and not by this library: the user
+      # asked for it, and it stays until they close it.
+      if sStagingPanes is not true and not __hasUserStack() \
+            and pStackName is not among the lines of sHiddenForRun then
+         put true into sBrowserOpenedByUser
+      end if
    end if
    if not revIDEDockManages(pStackName) then exit revIDEDockPlaceBeforeShowing
    if there is not a stack pStackName then exit revIDEDockPlaceBeforeShowing
@@ -525,16 +573,24 @@ moment. They are on screen together when there is a stack to work on, the
 tool is not the browse tool (Run mode) and the user has not hidden them with
 the toolbar's Inspectors button; otherwise both are out of the way and the stack
 has the whole screen.
+
+With no stack of the user's open they are not brought up, but what the user
+opens stays: the Project Browser until it is closed, and the inspector for
+as long as what it was asked to show exists (a stack of the IDE, say).
 */
 command revIDEDockEnsurePanes
    if not revIDEDockIsOn() then exit revIDEDockEnsurePanes
    # Here as well as where the layout is switched on: at start-up the
    # property is set back to its default after the first layout is done.
    __hidePanesInBackground true
+   if revIDEDockScriptEditorIsOn() then
+      __ensureScriptPanes
+   end if
    
    local tStack
    if __panesWanted() then
       __showPanesHiddenForRun
+      __closeInspectorsWithoutTarget
       
       # An inspector that is open but hidden would otherwise be reused
       # as it is, and stay hidden.
@@ -581,9 +637,24 @@ command revIDEDockEnsurePanes
          put false into sStagingPanes
       end if
    else
+      # Run mode and the Inspectors button hide every pane. With only the
+      # user's stacks missing, the panes the user opened stay.
+      local tKeepOpened, tLine
+      put __panesAllowed() into tKeepOpened
       repeat for each line tStack in __dockedStacks()
          if tStack is revIDEPaletteToStackName("message box") then next repeat
          if revIDEDockIsDetached(tStack) then next repeat
+         if tKeepOpened and __openedByUser(tStack) then
+            # Back from Run mode, or from being switched off.
+            put lineOffset(return & tStack & return, return & sHiddenForRun) into tLine
+            if tLine > 0 then
+               delete line tLine of sHiddenForRun
+               if the mode of stack tStack is not 0 and not the visible of stack tStack then
+                  show stack tStack
+               end if
+            end if
+            next repeat
+         end if
          if __isShowing(tStack) then
             hide stack tStack
             put tStack & return after sHiddenForRun
@@ -597,13 +668,48 @@ end revIDEDockEnsurePanes
 
 # Whether the Project Browser and the inspector should be on screen.
 private function __panesWanted
+   return __panesAllowed() and __hasUserStack()
+end __panesWanted
+
+# True for a docked pane the user opened with no stack of their own open:
+# the Project Browser, or an inspector that still has what it was asked to
+# show.
+private function __openedByUser pStack
+   if pStack is revIDEPaletteToStackName("project browser") then
+      return sBrowserOpenedByUser is true
+   end if
+   if pStack begins with kInspectorPrefix then
+      if there is not a stack pStack then return false
+      if the mode of stack pStack is 0 then return false
+      return __inspectorHasTarget(pStack)
+   end if
+   return false
+end __openedByUser
+
+# True if at least one of the objects an inspector is showing exists.
+private function __inspectorHasTarget pStack
+   local tObject
+   try
+      repeat for each line tObject in the cSelectedObjects of stack pStack
+         if exists(tObject) then return true
+      end repeat
+   catch tObject
+   end try
+   return false
+end __inspectorHasTarget
+
+# False while the panes are switched off whatever is open: in Run mode, by
+# the Inspectors button, or for a detached Script Editor.
+private function __panesAllowed
    if the tool is "browse tool" then return false
    if revIDEGetPreference(kDockPanesPreference) is true then return false
-   # Not while a Script Editor is the window in front: the IDE hides the
-   # palettes for it, and they must not be brought straight back.
-   if __scriptEditorHasFocus() then return false
-   return __hasUserStack()
-end __panesWanted
+   # Not while a detached Script Editor is the window in front, if the
+   # Script Editor preference to hide the palettes is on: the IDE hides
+   # them for it, and they must not be brought straight back. (A docked
+   # Script Editor is a pane like the others and hides nothing.)
+   if revIDEGetPreference("cSEHidePalettes") is true and __floatingEditorHasFocus() then return false
+   return true
+end __panesAllowed
 
 # True if the keyboard is in a Script Editor. (The Script Editor is not "the
 # top stack" even when it is in front, so that cannot be used to tell.)
@@ -613,6 +719,12 @@ private function __scriptEditorHasFocus
    if tObject is empty then return false
    return revTargetStack(tObject) begins with revIDEScriptEditorPrefix()
 end __scriptEditorHasFocus
+
+# True if the keyboard is in a Script Editor other than the docked one.
+private function __floatingEditorHasFocus
+   if not __scriptEditorHasFocus() then return false
+   return revTargetStack(the focusedObject) is not __dockedEditor()
+end __floatingEditorHasFocus
 
 # True if a stack of the user's is open in a window of its own.
 private function __hasUserStack
@@ -691,6 +803,33 @@ command revIDEDockToolChanged
    
    revIDEDockEnsurePanes
 end revIDEDockToolChanged
+
+# True if a docked pane the user opened with no stack open is there, on
+# screen or hidden by the Inspectors button.
+private function __hasPaneOpenedByUser
+   local tStack
+   repeat for each line tStack in __dockedStacks()
+      if revIDEDockIsDetached(tStack) then next repeat
+      if __openedByUser(tStack) then return true
+   end repeat
+   return false
+end __hasPaneOpenedByUser
+
+# The docked inspector is there for as long as it has something to show.
+# One left showing a stack that has since been closed is closed too. (A
+# detached inspector is the user's to open and close.)
+private command __closeInspectorsWithoutTarget
+   if revIDEDockIsDetached(kInspectorPrefix) then exit __closeInspectorsWithoutTarget
+   local tStack
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with kInspectorPrefix) then next repeat
+      if the mode of stack tStack is 0 then next repeat
+      if __isFloatedInspector(tStack) then next repeat
+      if not __inspectorHasTarget(tStack) then
+         close stack tStack
+      end if
+   end repeat
+end __closeInspectorsWithoutTarget
 
 private command __showPanesHiddenForRun
    local tStack, tHidden
@@ -903,33 +1042,91 @@ private command __layout
       put tColumnDividerLeft - kDockGap into tWellRight
    end if
 
-   # Bottom, left of the column: the Message Box, at the height the user
-   # has dragged it to (or the height it has), under a divider of its own.
-   local tWellBottom
+   # Bottom, left of the column: a strip at the height the user has dragged
+   # it to, under a divider of its own. The Message Box has the left of
+   # it and the script panes (errors, variables, documentation,
+   # breakpoints, search results) the right; either has the whole strip
+   # when the other is hidden.
+   local tHasBox, tHasPanes, tWellBottom, tEditorRight, tEditorBottom
+   # The docked editor runs up to the dividers; a stack keeps a gap.
+   put tRight into tEditorRight
+   if tHasBrowser or tHasInspector then put tColumnDividerLeft into tEditorRight
+   put tBottom into tEditorBottom
+   put (__isShowing(tMessageBox) and not revIDEDockIsDetached(tMessageBox)) into tHasBox
+   put __scriptPanesWanted() into tHasPanes
    put tBottom into tWellBottom
-   if __isShowing(tMessageBox) and not revIDEDockIsDetached(tMessageBox) then
-      local tBoxHeight, tBoxTop, tBoxDividerTop
-      put __messageHeight(the height of stack tMessageBox, tBottom - tTop) into tBoxHeight
+   if tHasBox or tHasPanes then
+      local tBoxHeight, tBoxTop, tBoxDividerTop, tBoxRight, tPanesLeft
+      if tHasPanes then
+         # With the script panes in it: until the user drags the strip,
+         # room for the row of tabs and a few lines.
+         put __messageHeight(kDockScriptPanesHeight, tBottom - tTop) into tBoxHeight
+      else
+         put __messageHeight(the height of stack tMessageBox, tBottom - tTop) into tBoxHeight
+      end if
       put tBottom - tBoxHeight into tBoxTop
       put tBoxTop - kDockDividerHeight into tBoxDividerTop
-      if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 \
-            and tBoxDividerTop > the top of stack kDockMessageDividerStack then
-         # Getting shorter: the divider first.
-         __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
-         __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
-      else
-         if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 \
-               and tBoxDividerTop < the top of stack kDockMessageDividerStack then
+      put tWellRight into tBoxRight
+      put tLeft into tPanesLeft
+      put tLeft into sStripLeft
+      put tWellRight into sStripRight
+      if tHasBox and tHasPanes then
+         put __stripSplit(tLeft, tWellRight) into tBoxRight
+         put tBoxRight + kDockDividerHeight into tPanesLeft
+      end if
+      
+      local tDividerFirst
+      put false into tDividerFirst
+      if there is a stack kDockMessageDividerStack and the mode of stack kDockMessageDividerStack is not 0 then
+         if tBoxDividerTop > the top of stack kDockMessageDividerStack then
+            # Getting shorter: the divider first.
+            put true into tDividerFirst
+            __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
+         else if tBoxDividerTop < the top of stack kDockMessageDividerStack then
             # Getting taller: the divider leads, stretched back to where
             # it was, as the column's does.
             __placeDivider tLeft, tBoxDividerTop, tWellRight, the bottom of stack kDockMessageDividerStack, kDockMessageDividerStack
          end if
-         __dockPlace tMessageBox, tLeft, tBoxTop, tWellRight, tBottom
+      end if
+      if tHasBox then
+         __dockPlace tMessageBox, tLeft, tBoxTop, tBoxRight, tBottom
+      end if
+      if tHasPanes then
+         __placeScriptPanes tPanesLeft, tBoxTop, tWellRight, tBottom
+      end if
+      if tHasBox and tHasPanes then
+         __placeDivider tBoxRight, tBoxTop, tPanesLeft, tBottom, kDockStripDividerStack
+      else
+         __closeDivider kDockStripDividerStack
+      end if
+      if not tDividerFirst then
          __placeDivider tLeft, tBoxDividerTop, tWellRight, tBoxTop, kDockMessageDividerStack
       end if
       put tBoxDividerTop - kDockGap into tWellBottom
+      put tBoxDividerTop into tEditorBottom
    else
       __closeDivider kDockMessageDividerStack
+      __closeDivider kDockStripDividerStack
+   end if
+   if not tHasPanes then
+      __hideScriptPanes
+   end if
+
+   # Middle: the Script Editor, when it is docked and showing, has the
+   # whole of it, from the toolbar down to the strip; the stack being
+   # worked on is behind it.
+   local tScript
+   put __scriptEditorStack() into tScript
+   if tScript is not empty then
+      # At a fractional screen scale (Windows at 125%, say) the editor and
+      # a divider next to it can round apart by a pixel, which shows what
+      # is behind. The dividers are palettes, above the editor, so the
+      # editor runs a point under them.
+      if the screenPixelScale is not an integer then
+         if tEditorRight is not tRight then add 1 to tEditorRight
+         if tEditorBottom is not tBottom then add 1 to tEditorBottom
+      end if
+      __dockPlaceScriptEditor tScript, tLeft, tTop, tEditorRight, tEditorBottom
    end if
 
    put tLeft, tTop, tWellRight, tWellBottom into sWellRect
@@ -957,6 +1154,23 @@ private command __drawBackMessageBox pMessageBox, pRight
       set the rect of stack kDockMessageDividerStack to tRect
    end if
 end __drawBackMessageBox
+
+# Where the Message Box ends and the divider between it and the script
+# panes begins, for a strip running from pLeft to pRight: the share the user
+# has dragged it to (half to start with), leaving both a usable width.
+private function __stripSplit pLeft, pRight
+   if sStripFraction is empty then
+      put revIDEGetPreference(kDockStripPreference) into sStripFraction
+      if sStripFraction is not a number or sStripFraction <= 0 or sStripFraction >= 1 then
+         put 0.5 into sStripFraction
+      end if
+   end if
+   local tX
+   put pLeft + round((pRight - pLeft - kDockDividerHeight) * sStripFraction) into tX
+   put min(tX, pRight - kDockDividerHeight - kDockMinStripPane) into tX
+   put max(tX, pLeft + kDockMinStripPane) into tX
+   return tX
+end __stripSplit
 
 # The width the user has given the column by dragging its divider, or the
 # default if they have not.
@@ -1086,6 +1300,12 @@ private command __closeDivider pStack
    if pStack is empty then put kDockDividerStack into pStack
    if there is a stack pStack and the mode of stack pStack is not 0 then
       __lockMessages
+      # Closing the window in front brings the stack being worked on
+      # forward, over the docked Script Editor: put the editor in front
+      # first, so that nothing changes places.
+      if __scriptEditorStack() is not empty and line 1 of the openStacks is pStack then
+         go stack __scriptEditorStack()
+      end if
       close stack pStack
       __unlockMessages
    end if
@@ -1106,7 +1326,7 @@ constant kDividerCursorUpDown = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAA
 
 private command __addDividerCursor pStack
    local tWasDefault, tData
-   if pStack is kDockColumnDividerStack then
+   if pStack is kDockColumnDividerStack or pStack is kDockStripDividerStack then
       put kDividerCursorLeftRight into tData
    else
       put kDividerCursorUpDown into tData
@@ -1124,6 +1344,7 @@ private function __dividerScript pStack
    put "panes" into tWhich
    if pStack is kDockColumnDividerStack then put "column" into tWhich
    if pStack is kDockMessageDividerStack then put "message" into tWhich
+   if pStack is kDockStripDividerStack then put "strip" into tWhich
    return "on mouseDown" & return & \
          "   revIDEDockDividerDrag" && quote & tWhich & quote & return & \
          "end mouseDown" & return & return & \
@@ -1146,6 +1367,10 @@ is let go, moving the boundary between the Project Browser and the
 inspector, then remembers where it was left.
 */
 command revIDEDockDividerDrag pWhich
+   if pWhich is "strip" then
+      __dragStrip
+      exit revIDEDockDividerDrag
+   end if
    if pWhich is "column" or pWhich is "message" then
       __dragEdge pWhich
       exit revIDEDockDividerDrag
@@ -1219,6 +1444,39 @@ private command __dragEdge pWhich
       revIDESetPreference kDockMessagePreference, sMessageWanted
    end if
 end __dragEdge
+
+# Follows the mouse while the divider between the Message Box and the
+# script panes is dragged, then remembers the split.
+private command __dragStrip
+   repeat while the mouse is down
+      if sStripRight - sStripLeft <= kDockDividerHeight then exit repeat
+      revIDEDockSetStripSplit (item 1 of the screenMouseLoc - (kDockDividerHeight div 2) - sStripLeft) \
+            / (sStripRight - sStripLeft - kDockDividerHeight), false
+      wait 1 milliseconds with messages
+   end repeat
+   unlock cursor
+   revIDESetPreference kDockStripPreference, sStripFraction
+end __dragStrip
+
+/**
+Sets how much of the strip along the bottom the Message Box has, the script
+panes taking the rest, as dragging the divider between them does.
+
+pFraction: the Message Box's share of the width, between 0 and 1. The layout
+keeps both wide enough to use.
+pRemember (optional): false to leave the preference as it is.
+*/
+command revIDEDockSetStripSplit pFraction, pRemember
+   if pFraction is not a number then exit revIDEDockSetStripSplit
+   put max(0.05, min(0.95, pFraction)) into pFraction
+   if pFraction is not sStripFraction then
+      put pFraction into sStripFraction
+      revIDEDockLayout
+   end if
+   if pRemember is not false then
+      revIDESetPreference kDockStripPreference, sStripFraction
+   end if
+end revIDEDockSetStripSplit
 
 /**
 Sets the width of the column of panes or the height of the Message Box,
@@ -1555,6 +1813,604 @@ private function __toolsScriptStack
 end __toolsScriptStack
 
 ################################################################################
+# Script Editor
+################################################################################
+
+# The Script Editor can be a pane too. Like the other panes it has a button
+# (at the right of its toolbar) that detaches it from the layout or docks it
+# again, and the choice is remembered. While it is docked every script opens
+# in one editor window, the docked editor, and the middle of the screen
+# shows one of two things:
+#
+# - the Script Editor, filling the middle from the toolbar to the bottom
+#   strip. It stays the window it is, without its title bar;
+# - the stack being worked on. The editor is hidden, not closed, so it comes
+#   back as it was. (The desktop shows round the stack unless the user
+#   switches the backdrop on in the View menu. It is not switched on for
+#   them: it covers the whole screen, the menu bar and the Dock included.)
+#
+# The toolbar's Code button switches between the two: it edits the script of
+# the selection, and with the editor showing it goes back to the stack.
+# Anything else that edits a script shows the editor too.
+#
+# The editor's bottom area (errors, variables, documentation, breakpoints,
+# search results) is a pane of its own, "the script panes", beside the
+# Message Box along the bottom. It comes up with the editor and stays when
+# the stack is in front, so an error or a variable can be looked at there
+# too; Debug in the toolbar hides it. See "Script panes" below.
+#
+# The docked editor is marked with the custom property cRevDockDocked.
+# Detached, editors float as they always have.
+
+/**
+Returns true if the Script Editor is docked with the other panes: the docked
+layout is on and docking the editor has not been switched off.
+*/
+function revIDEDockScriptEditorIsOn
+   if not revIDEDockIsOn() then return false
+   return revIDEGetPreference(kDockScriptPreference) is not false
+end revIDEDockScriptEditorIsOn
+
+/**
+Docks the Script Editor with the other panes, or lets it float.
+*/
+command revIDEDockToggleScriptEditor pStack
+   revIDEDockSetScriptEditorDocked (revIDEGetPreference(kDockScriptPreference) is false), pStack
+end revIDEDockToggleScriptEditor
+
+/**
+Returns the preference: true if the Script Editor is to be docked whenever
+the docked layout is on.
+*/
+function revIDEDockScriptEditorPreference
+   return revIDEGetPreference(kDockScriptPreference) is not false
+end revIDEDockScriptEditorPreference
+
+/**
+Docks the Script Editor or detaches it, and remembers which. Sent by the
+button at the right of an editor's toolbar. With the docked layout on it
+takes effect at once: an open editor is docked, or the docked one floats.
+
+pDocked: true to dock the Script Editor, false to let it float
+pStack (optional): the editor window to dock (the one whose button it was);
+by default the one in front
+*/
+command revIDEDockSetScriptEditorDocked pDocked, pStack
+   revIDESetPreference kDockScriptPreference, (pDocked is not false)
+   if not revIDEDockIsOn() then exit revIDEDockSetScriptEditorDocked
+   if pDocked is false then
+      __releaseScriptEditors
+   else
+      # An editor that is open becomes the docked one.
+      local tEditor
+      if pStack is not empty and there is a stack pStack then
+         put the short name of stack pStack into tEditor
+      else if revTopMostScriptEditor() is not empty then
+         put the short name of revTopMostScriptEditor() into tEditor
+      end if
+      if tEditor is not empty and __dockedEditor() is empty then
+         __adoptEditor tEditor
+      end if
+   end if
+   revIDEDockEnsurePanes
+   revIDEDockToolbarRefresh
+   __refreshCodeButton
+   __refreshEditorButtons
+end revIDEDockSetScriptEditorDocked
+
+# Each editor window's detach button says what it will do next.
+private command __refreshEditorButtons
+   local tStack
+   repeat for each line tStack in the openStacks
+      if tStack begins with revIDEScriptEditorPrefix() and the mode of stack tStack is not 0 then
+         dispatch "seDockButtonUpdate" to stack tStack
+         # The Errors pane may be a new one: have it told of any error.
+         send "seErrorsRefresh" to stack tStack in 200 milliseconds
+      end if
+   end repeat
+end __refreshEditorButtons
+
+/**
+Opens the script of an object in the docked Script Editor and shows it,
+with the script panes. Sent by the IDE for everything that edits a script
+while the editor is docked.
+
+pObject: the object, as revRuggedId gives it
+
+The result is true if the script is being shown, false if the docked editor
+cannot take it (the editor's own scripts), in which case nothing is done.
+*/
+command revIDEDockEditScript pObject
+   if not revIDEDockScriptEditorIsOn() then return false
+   local tDocked, tHolder
+   put __dockedEditor() into tDocked
+   put revScriptEditor(pObject) into tHolder
+   
+   if tDocked is empty then
+      # No docked editor yet. One that is open becomes it (the one that
+      # has this script, failing that the one in front); only with none
+      # open is a new one made.
+      if tHolder is empty and revTopMostScriptEditor() is not empty then
+         put the short name of revTopMostScriptEditor() into tHolder
+      end if
+      if tHolder is empty then
+         local tBefore, tCandidate
+         put revListScriptEditors() into tBefore
+         revEditScriptInNewWindow pObject
+         repeat for each line tCandidate in revListScriptEditors()
+            if tCandidate is not among the lines of tBefore then
+               put the short name of tCandidate into tHolder
+               exit repeat
+            end if
+         end repeat
+      end if
+      if tHolder is empty then return false
+      __adoptEditor tHolder
+      put tHolder into tDocked
+      put revScriptEditor(pObject) into tHolder
+   end if
+   
+   # The editor does not edit its own scripts: that is left to a window
+   # of its own.
+   if revTargetStack(pObject) is tDocked then return false
+   
+   if tHolder is empty then
+      # (call, not send: see revIDEEditScriptOfObject.)
+      call "revSEAddTargetObject pObject" to stack tDocked
+      call "revSESetCurrentObject pObject" to stack tDocked
+   else if tHolder is tDocked then
+      call "revSESetCurrentObject pObject" to stack tDocked
+   else
+      # A floating editor, opened before the editor was docked, has it.
+      dispatch "revSESetCurrentObject" to stack tHolder with pObject
+      toplevel stack tHolder
+      return true
+   end if
+   
+   if not the visible of stack tDocked then show stack tDocked
+   go stack tDocked
+   revIDEDockEnsurePanes
+   dispatch "seResizeCardBottom" to stack tDocked
+   revIDEDockToolbarRefresh
+   __refreshCodeButton
+   return true
+end revIDEDockEditScript
+
+# Makes an open editor window the docked one.
+private command __adoptEditor pStack
+   set the cRevDockDocked of stack pStack to true
+   if not the visible of stack pStack then show stack pStack
+end __adoptEditor
+
+/**
+Returns true if a docked Script Editor is what the middle of the screen is
+showing.
+*/
+function revIDEDockScriptEditorIsShowing
+   return __scriptEditorStack() is not empty
+end revIDEDockScriptEditorIsShowing
+
+/**
+Returns true if pStack (a short name) is the docked Script Editor.
+*/
+function revIDEDockIsDockedEditor pStack
+   if pStack is empty then return false
+   return pStack is __dockedEditor()
+end revIDEDockIsDockedEditor
+
+/**
+Sent by the toolbar's Code button while the editor is docked and showing:
+goes back to the stack being worked on. (With the editor hidden the button
+edits the script of the selection as it always has, which shows it.)
+*/
+command revIDEDockToggleMiddle
+   if not revIDEDockScriptEditorIsOn() then exit revIDEDockToggleMiddle
+   if __scriptEditorStack() is not empty then
+      revIDEDockHideScriptEditor
+   else if __dockedEditor() is not empty then
+      revIDEDockShowScriptEditor
+   end if
+end revIDEDockToggleMiddle
+
+/**
+Hides the docked Script Editor, leaving the middle of the screen to the
+stack being worked on. The editor stays open.
+*/
+command revIDEDockHideScriptEditor
+   local tStack
+   put __scriptEditorStack() into tStack
+   if tStack is not empty then
+      hide stack tStack
+   end if
+   if __firstUserStack() is not empty then
+      go stack __firstUserStack()
+   end if
+   revIDEDockEnsurePanes
+   __refreshCodeButton
+end revIDEDockHideScriptEditor
+
+# The toolbar's Code button is on while the docked editor is showing.
+private command __refreshCodeButton
+   local tMenuBar
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is a stack tMenuBar and the mode of stack tMenuBar is not 0 then
+      dispatch "updateButtonState" to stack tMenuBar
+   end if
+end __refreshCodeButton
+
+/**
+Brings back the docked Script Editor if revIDEDockHideScriptEditor hid it.
+*/
+command revIDEDockShowScriptEditor
+   if not revIDEDockScriptEditorIsOn() then exit revIDEDockShowScriptEditor
+   local tStack
+   put line 1 of __hiddenEditors() into tStack
+   if tStack is not empty then
+      show stack tStack
+      go stack tStack
+   else if __scriptEditorStack() is not empty then
+      go stack __scriptEditorStack()
+   end if
+   revIDEDockEnsurePanes
+   __refreshCodeButton
+end revIDEDockShowScriptEditor
+
+# The docked editor, if it is open and hidden.
+private function __hiddenEditors
+   local tStack
+   put __dockedEditor() into tStack
+   if tStack is empty or the visible of stack tStack then return empty
+   return tStack
+end __hiddenEditors
+
+# The short name of the editor window that is docked (showing or hidden),
+# or empty.
+private function __dockedEditor
+   local tStack
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with revIDEScriptEditorPrefix()) then next repeat
+      if the mode of stack tStack is 0 then next repeat
+      if the cRevDockDocked of stack tStack is true then return tStack
+   end repeat
+   return empty
+end __dockedEditor
+
+# The docked Script Editor if it is what the middle is showing, or empty.
+private function __scriptEditorStack
+   if not revIDEDockScriptEditorIsOn() then return empty
+   local tStack
+   put __dockedEditor() into tStack
+   if tStack is empty then return empty
+   if not the visible of stack tStack or the iconic of stack tStack then return empty
+   return tStack
+end __scriptEditorStack
+
+# Puts the Script Editor in its pane. As with a palette, its title bar goes
+# the first time and is remembered. Messages are locked for that: taking
+# the title bar off reopens the window, and the editor must not take it
+# for being opened afresh. They are on for the rect, so that it lays its
+# own controls out.
+private command __dockPlaceScriptEditor pStack, pLeft, pTop, pRight, pBottom
+   if sDecorationsA[pStack] is empty then
+      put the decorations of stack pStack into sDecorationsA[pStack]
+      if sDecorationsA[pStack] is empty or sDecorationsA[pStack] is kDockDecorations then
+         put "default" into sDecorationsA[pStack]
+      end if
+   end if
+   if the decorations of stack pStack is not kDockDecorations then
+      __lockMessages
+      set the decorations of stack pStack to kDockDecorations
+      __unlockMessages
+   end if
+   
+   local tRect
+   put pLeft, pTop, pRight, pBottom into tRect
+   if the rect of stack pStack is not tRect then
+      set the rect of stack pStack to tRect
+   end if
+   
+   # The editor lays itself out when it is resized, but not if that
+   # happens while it is still being opened. Its code area runs to its
+   # right edge, so if it does not, have it lay itself out now.
+   if there is a group "Editor" of stack pStack \
+         and the right of group "Editor" of stack pStack is not the width of stack pStack then
+      dispatch "actionResizeStack" to stack pStack
+   end if
+end __dockPlaceScriptEditor
+
+# Gives every Script Editor this library docked its title bar back and puts
+# it where it was when it floated.
+# A Script Editor that has just been let go keeps to the space between the
+# toolbar and the bottom of the working area (above the macOS Dock or the
+# taskbar), and to the left of the pane column, which stays and would cover
+# it: its title bar below the toolbar, its bottom edge on screen. It is
+# moved, and made smaller only if it is bigger than that space.
+private command __fitFloatingEditor pStack
+   local tMenuBar, tScreen, tRect, tFrame, tAbove, tBelow, tMinTop, tMaxBottom, tHeight
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is not a stack tMenuBar or the mode of stack tMenuBar is 0 then exit __fitFloatingEditor
+   if the screen of stack pStack is not the screen of stack tMenuBar then exit __fitFloatingEditor
+   put revIDEStackScreenRect(tMenuBar, true) into tScreen
+   put the rect of stack pStack into tRect
+   # The title bar, and the menu bar a window has on Windows and Linux,
+   # are outside the stack's rect.
+   put the effective rect of stack pStack into tFrame
+   put item 2 of tRect - item 2 of tFrame into tAbove
+   put item 4 of tFrame - item 4 of tRect into tBelow
+   if tAbove is not a number or tAbove < kDockTitleBarHeight then put kDockTitleBarHeight into tAbove
+   if tBelow is not a number or tBelow < 0 then put 0 into tBelow
+   put the bottom of stack tMenuBar + tAbove into tMinTop
+   put item 4 of tScreen - tBelow into tMaxBottom
+   if tMaxBottom - tMinTop < 200 then exit __fitFloatingEditor
+   put min(item 4 of tRect - item 2 of tRect, tMaxBottom - tMinTop) into tHeight
+   if item 2 of tRect < tMinTop then
+      put tMinTop into item 2 of tRect
+   else if item 2 of tRect + tHeight > tMaxBottom then
+      put tMaxBottom - tHeight into item 2 of tRect
+   end if
+   put item 2 of tRect + tHeight into item 4 of tRect
+   # Clear of the pane column.
+   local tMaxRight, tWidth
+   put item 3 of tScreen into tMaxRight
+   if there is a stack kDockColumnDividerStack and the mode of stack kDockColumnDividerStack is not 0 \
+         and the visible of stack kDockColumnDividerStack then
+      put the left of stack kDockColumnDividerStack into tMaxRight
+   end if
+   if tMaxRight - item 1 of tScreen >= 300 and item 3 of tRect > tMaxRight then
+      put min(item 3 of tRect - item 1 of tRect, tMaxRight - item 1 of tScreen) into tWidth
+      put tMaxRight - tWidth into item 1 of tRect
+      put tMaxRight into item 3 of tRect
+   end if
+   if the rect of stack pStack is not tRect then
+      set the rect of stack pStack to tRect
+   end if
+end __fitFloatingEditor
+
+command revIDEDockFitFloatingEditor pStack
+   if not revIDEDockIsOn() then exit revIDEDockFitFloatingEditor
+   if there is not a stack pStack or the mode of stack pStack is 0 then exit revIDEDockFitFloatingEditor
+   if revIDEDockIsDockedEditor(pStack) then exit revIDEDockFitFloatingEditor
+   __fitFloatingEditor pStack
+end revIDEDockFitFloatingEditor
+
+private command __releaseScriptEditors
+   local tStack, tHidden
+   put __hiddenEditors() into tHidden
+   repeat for each line tStack in the openStacks
+      if not (tStack begins with revIDEScriptEditorPrefix()) then next repeat
+      set the cRevDockDocked of stack tStack to false
+      if sDecorationsA[tStack] is empty then next repeat
+      __lockMessages
+      __restoreDecorations tStack
+      __unlockMessages
+      revIDEPositionPalette tStack
+      __fitFloatingEditor tStack
+      # And again once the window has its title bar: on Windows and Linux
+      # its height is only known then.
+      send "revIDEDockFitFloatingEditor tStack" to me in 400 milliseconds
+   end repeat
+   # One hidden behind the stack would otherwise stay hidden.
+   repeat for each line tStack in tHidden
+      show stack tStack
+   end repeat
+   # Each editor has its own bottom area again.
+   __deleteScriptPanes
+   repeat for each line tStack in the openStacks
+      if tStack begins with revIDEScriptEditorPrefix() and the mode of stack tStack is not 0 then
+         dispatch "seResizeCardBottom" to stack tStack
+      end if
+   end repeat
+end __releaseScriptEditors
+
+################################################################################
+# Script panes
+################################################################################
+
+# The bottom area of the Script Editor as a pane. It is a stack of this
+# library's making, holding copies of the template editor's "Pane Tabs" and
+# "Panes" groups and its "Templates" card. It is a substack of the Script
+# Editor's main stack, as the editors are, and its behaviour
+# (revsedockpanesbehavior) passes what the panes ask of "their" editor on to
+# the editor in use. While it exists every editor sends what it has for its
+# bottom area here and hides its own (sePanes in the editor's stack
+# behaviour).
+
+/**
+Returns the name of the stack that holds the script panes, or empty if the
+Script Editor is not docked (each editor then has its own bottom area).
+*/
+function revIDEDockScriptPanesStack
+   if not revIDEDockScriptEditorIsOn() then return empty
+   if there is not a stack kDockScriptPanesStack then return empty
+   return kDockScriptPanesStack
+end revIDEDockScriptPanesStack
+
+/**
+Returns the name of the Script Editor stack the script panes work with: the
+one showing, failing that one hidden behind the stack, failing that any that
+is open. Empty if there is none.
+*/
+function revIDEDockCurrentEditor
+   if not revIDEDockScriptEditorIsOn() then return empty
+   return __dockedEditor()
+end revIDEDockCurrentEditor
+
+/**
+Returns true if the script panes are on screen.
+*/
+function revIDEDockScriptPanesShowing
+   return __scriptPanesWanted()
+end revIDEDockScriptPanesShowing
+
+/**
+Shows or hides the script panes. Sent by the toolbar's Debug button and by
+the button at the end of the panes' own row of tabs.
+*/
+command revIDEDockToggleScriptPanes
+   if not revIDEDockScriptEditorIsOn() then exit revIDEDockToggleScriptPanes
+   # Only until the IDE is quit: the panes start hidden every time.
+   put not __scriptPanesChosen() into sScriptPanesShown
+   put false into sScriptPanesForError
+   revIDEDockEnsurePanes
+   revIDEDockToolbarRefresh
+   __refreshEditorButtons
+end revIDEDockToggleScriptPanes
+
+/**
+Brings the script panes back if they are hidden. Sent by the panes when they
+have something to show: an error, or the results of a search.
+*/
+command revIDEDockShowScriptPanes
+   if __scriptPanesChosen() then exit revIDEDockShowScriptPanes
+   # Until the user hides them, or the IDE is next started: they are
+   # hidden unless the user asks for them.
+   put true into sScriptPanesForError
+   if "revIDEDockEnsurePanes" is not in the pendingMessages then
+      send "revIDEDockEnsurePanes" to me in 0 milliseconds
+   end if
+   send "revIDEDockToolbarRefresh" to me in 10 milliseconds
+end revIDEDockShowScriptPanes
+
+# True if the panes are to be shown: the user switched them on (Debug in the
+# toolbar), or an error brought them up. They start hidden.
+private function __scriptPanesChosen
+   if sScriptPanesForError is true then return true
+   return sScriptPanesShown is true
+end __scriptPanesChosen
+
+private function __scriptPanesWanted
+   if not revIDEDockScriptEditorIsOn() then return false
+   if there is not a stack kDockScriptPanesStack then return false
+   # Not on their own: only with the editor or a stack to go with.
+   if __scriptEditorStack() is empty and not __hasUserStack() then return false
+   return __scriptPanesChosen()
+end __scriptPanesWanted
+
+# Makes the stack that holds the script panes, if it is not there yet.
+private command __ensureScriptPanes
+   if there is a stack kDockScriptPanesStack then exit __ensureScriptPanes
+   if there is not a stack "revNewScriptEditor" then exit __ensureScriptPanes
+   if there is not a stack "revSETemplate" of stack "revNewScriptEditor" then exit __ensureScriptPanes
+   
+   local tTemplate, tStack, tWasDefault, tScript
+   put the long id of stack "revSETemplate" of stack "revNewScriptEditor" into tTemplate
+   put the defaultStack into tWasDefault
+   
+   __lockMessages
+   reset the templateStack
+   create invisible stack kDockScriptPanesStack
+   reset the templateStack
+   put the long id of stack kDockScriptPanesStack into tStack
+   set the name of card 1 of tStack to "Main"
+   set the decorations of tStack to kDockDecorations
+   set the resizable of tStack to false
+   set the minWidth of tStack to 1
+   set the minHeight of tStack to 1
+   
+   copy group "Pane Tabs" of card "Main" of tTemplate to card "Main" of tStack
+   copy group "Panes" of card "Main" of tTemplate to card "Main" of tStack
+   copy card "Templates" of tTemplate to tStack
+   
+   # A pane that has something to show asks to be made tall enough. Here
+   # that means being shown, if the user has hidden the panes.
+   put the script of group "Panes" of card "Main" of tStack into tScript
+   replace "command expandCurrentPane" & return with \
+         "command expandCurrentPane" & return & "   revIDEDockShowScriptPanes" & return in tScript
+   set the script of group "Panes" of card "Main" of tStack to tScript
+   
+   # The button that hides the panes, at the end of the row of tabs.
+   set the defaultStack to kDockScriptPanesStack
+   reset the templateButton
+   create button "dockPanesHide" in card "Main" of tStack
+   set the style of button "dockPanesHide" of card "Main" of tStack to "transparent"
+   set the showName of button "dockPanesHide" of card "Main" of tStack to true
+   set the label of button "dockPanesHide" of card "Main" of tStack to numToCodepoint(215)
+   set the traversalOn of button "dockPanesHide" of card "Main" of tStack to false
+   set the toolTip of button "dockPanesHide" of card "Main" of tStack to \
+         "Hide these panes (Debug in the toolbar brings them back)"
+   set the defaultStack to tWasDefault
+   
+   # Creating a stack opens it. It is opened again, as a palette, when it
+   # is first placed.
+   if the mode of stack kDockScriptPanesStack is not 0 then
+      close stack kDockScriptPanesStack
+   end if
+   set the style of stack kDockScriptPanesStack to "palette"
+   set the visible of stack kDockScriptPanesStack to true
+   
+   # A substack of the Script Editor, so that the panes reach the
+   # editor's preferences and icons as they did in an editor window.
+   set the mainStack of stack kDockScriptPanesStack to "revNewScriptEditor"
+   set the behavior of stack kDockScriptPanesStack to the long id of stack revIDEScriptEditorBehavior("dockpanes")
+   __unlockMessages
+   put false into sScriptPanesReady
+end __ensureScriptPanes
+
+# Puts the script panes in their place in the strip, as a palette like the
+# other panes.
+private command __placeScriptPanes pLeft, pTop, pRight, pBottom
+   local tRect
+   put pLeft, pTop, pRight, pBottom into tRect
+   if the rect of stack kDockScriptPanesStack is not tRect then
+      __lockMessages
+      set the rect of stack kDockScriptPanesStack to tRect
+      __unlockMessages
+   end if
+   if the mode of stack kDockScriptPanesStack is not 4 then
+      __lockMessages
+      if the mode of stack kDockScriptPanesStack is not 0 then
+         close stack kDockScriptPanesStack
+      end if
+      palette stack kDockScriptPanesStack
+      if the short name of this card of stack kDockScriptPanesStack is not "Main" then
+         go card "Main" of stack kDockScriptPanesStack
+      end if
+      __unlockMessages
+   end if
+   if not the visible of stack kDockScriptPanesStack then
+      show stack kDockScriptPanesStack
+   end if
+   if sScriptPanesReady is not true then
+      # Not until the stack is open: the panes build their lists from
+      # templates, which fails in a closed stack.
+      put true into sScriptPanesReady
+      dispatch "dockPanesInitialize" to stack kDockScriptPanesStack
+   end if
+   dispatch "dockPanesLayout" to stack kDockScriptPanesStack
+end __placeScriptPanes
+
+private command __hideScriptPanes
+   if there is not a stack kDockScriptPanesStack then exit __hideScriptPanes
+   if the mode of stack kDockScriptPanesStack is 0 then
+      # Hidden from the start. The docked editor still sends the panes its
+      # errors and refreshes, so they are opened, out of sight, and set up.
+      __lockMessages
+      set the visible of stack kDockScriptPanesStack to false
+      palette stack kDockScriptPanesStack
+      if the short name of this card of stack kDockScriptPanesStack is not "Main" then
+         go card "Main" of stack kDockScriptPanesStack
+      end if
+      __unlockMessages
+   else if the visible of stack kDockScriptPanesStack then
+      hide stack kDockScriptPanesStack
+   end if
+   if sScriptPanesReady is not true then
+      put true into sScriptPanesReady
+      dispatch "dockPanesInitialize" to stack kDockScriptPanesStack
+   end if
+end __hideScriptPanes
+
+private command __deleteScriptPanes
+   if there is a stack kDockScriptPanesStack then
+      __lockMessages
+      delete stack kDockScriptPanesStack
+      __unlockMessages
+   end if
+end __deleteScriptPanes
+
+################################################################################
+# Toolbar
+################################################################################################################################################################
 # Toolbar
 ################################################################################
 
@@ -1571,6 +2427,7 @@ private function __toolbarItems
    # Run before Edit, the order they have in the Tools palette.
    return "dockBrowse,Run,com.livecode.tool.Browse" & return & \
          "dockPointer,Edit,com.livecode.tool.Pointer" & return & \
+         "scriptPanes,Debug,svg:bug" & return & \
          "buttons,Buttons,com.livecode.interface.classic.Button" & return & \
          "fields,Fields,com.livecode.interface.classic.Field" & return & \
          "controls,Controls,com.livecode.interface.classic.Slider" & return & \
@@ -1596,7 +2453,7 @@ pTop: the top of the toolbar's buttons
 pPanelsLeft: where the menubar has left room for the Inspectors button,
 at the start of the toolbar
 */
-command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
+command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft, pDebugLeft
    # The menubar stack can be locked against changes (cantModify), which
    # stops controls being created in it or deleted from it.
    local tCantModify
@@ -1611,6 +2468,14 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
       return pLeft
    end if
 
+   # A toolbar built with other buttons than it has now is built again.
+   if there is a group kToolbarGroup of pMenuBar \
+         and (there is not a button "scriptPanes" of group kToolbarGroup of pMenuBar \
+         or there is a button "scriptEditor" of group kToolbarGroup of pMenuBar) then
+      set the cantModify of pMenuBar to false
+      delete group kToolbarGroup of pMenuBar
+      set the cantModify of pMenuBar to tCantModify
+   end if
    if there is not a group kToolbarGroup of pMenuBar then
       set the cantModify of pMenuBar to false
       __buildToolbar pMenuBar
@@ -1641,6 +2506,7 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
    repeat for each line tLine in __toolbarItems()
       put item 1 of tLine into tName
       if tName is "panels" then next repeat
+      if tName is "scriptPanes" and pDebugLeft is a number then next repeat
       if there is not a button tName of group kToolbarGroup of pMenuBar then next repeat
       add max(the formattedWidth of button tName of group kToolbarGroup of pMenuBar, tMinWidth) to tNeeded
    end repeat
@@ -1670,6 +2536,13 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          end if
          next repeat
       end if
+      # Debug goes where the menubar has left room for it, next to Code.
+      local tAfter
+      put empty into tAfter
+      if tName is "scriptPanes" and pDebugLeft is a number then
+         put tLeft into tAfter
+         put pDebugLeft into tLeft
+      end if
       show tButton
       if there is a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then
          # An icon drawn by a widget: the button is only the label.
@@ -1694,7 +2567,8 @@ command revIDEDockLayoutToolbar pMenuBar, pLeft, pTop, pPanelsLeft
          set the rect of tButton to tLeft, pTop, tLeft + tWidth, pTop + tHeight
       end if
       add tWidth to tLeft
-      if tName is "dockPointer" then
+      if tAfter is not empty then put tAfter into tLeft
+      if tName is "scriptPanes" then
          __placeSeparator pMenuBar, 2, tLeft, pTop
          add kToolbarPadding to tLeft
       else if tName is "paint" then
@@ -1739,6 +2613,12 @@ end revIDEDockLayoutToolbar
 Returns the width the Inspectors button needs, for the menubar to leave
 room for it. Builds the toolbar's buttons if they are not there yet.
 */
+function revIDEDockDebugButtonWidth pMenuBar
+   get revIDEDockPanelsButtonWidth(pMenuBar)
+   if there is not a button "scriptPanes" of group kToolbarGroup of pMenuBar then return 0
+   return max(the formattedWidth of button "scriptPanes" of group kToolbarGroup of pMenuBar, __toolbarMinWidth())
+end revIDEDockDebugButtonWidth
+
 function revIDEDockPanelsButtonWidth pMenuBar
    local tCantModify
    if there is not a group kToolbarGroup of pMenuBar then
@@ -1897,6 +2777,8 @@ private function __toolbarToolTip pName
          return "Add or draw a graphic"
       case "paint"
          return "Paint on an image"
+      case "scriptPanes"
+         return "Show or hide the errors, variables, documentation, breakpoints and search results"
       case "invisibles"
          return "Show Invisible Objects"
       case "standaloneSettings"
@@ -1992,6 +2874,10 @@ command revIDEDockToolbarClicked pName, pButton
       case "dockBrowse"
          __closePopover
          revIDESetTool "browse tool"
+         break
+      case "scriptPanes"
+         __closePopover
+         revIDEDockToggleScriptPanes
          break
       case "invisibles"
          __closePopover
@@ -2159,10 +3045,11 @@ private command __refreshToolbar pMenuBar
          set the blendLevel of button "panels" of group kToolbarGroup of pMenuBar to 0
       end if
       
-      # The panes only show when there is a stack to work on and the tool
-      # is not the browse tool. At other times the button would change
-      # nothing on screen, so it is disabled, not left looking clickable.
-      if __hasUserStack() and the tool is not "browse tool" then
+      # The panes only show when there is a stack to work on, or the user
+      # opened one without, and the tool is not the browse tool. At other
+      # times the button would change nothing on screen, so it is
+      # disabled, not left looking clickable.
+      if (__hasUserStack() or __hasPaneOpenedByUser()) and the tool is not "browse tool" then
          enable button "panels" of group kToolbarGroup of pMenuBar
       else
          disable button "panels" of group kToolbarGroup of pMenuBar
@@ -2194,11 +3081,19 @@ private command __refreshToolbar pMenuBar
       __tintDisabledForDarkMode the long id of button tName of group kToolbarGroup of pMenuBar
    end repeat
    
-   repeat for each item tName in "invisibles,standaloneSettings,buildStandalone"
+   # Debug only works while the editor is docked.
+   if there is a button "scriptPanes" of group kToolbarGroup of pMenuBar then
+      set the enabled of button "scriptPanes" of group kToolbarGroup of pMenuBar to revIDEDockScriptEditorIsOn()
+   end if
+   
+   local tSwitchOn
+   repeat for each item tName in "scriptPanes,invisibles,standaloneSettings,buildStandalone"
       if there is not a widget (tName & "_icon") of group kToolbarGroup of pMenuBar then next repeat
       put __toolbarIconColor() into tColor
-      if tName is "invisibles" then
-         if the showInvisibles then
+      if tName is among the items of "invisibles,scriptPanes" then
+         put the showInvisibles into tSwitchOn
+         if tName is "scriptPanes" then put revIDEDockScriptPanesShowing() into tSwitchOn
+         if tSwitchOn then
             put revIDEColor("edition_color") into tColor
             set the textStyle of button tName of group kToolbarGroup of pMenuBar to "bold"
          else
