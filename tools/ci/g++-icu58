@@ -1,0 +1,47 @@
+#!/bin/sh
+# Copyright (C) 2027 HyperXTalk contributors.
+#
+# This file is part of HyperXTalk.
+#
+# HyperXTalk is free software; you can redistribute it and/or modify it under
+# the terms of the GNU General Public License v3 as published by the Free
+# Software Foundation.
+#
+# HyperXTalk is distributed in the hope that it will be useful, but WITHOUT ANY
+# WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+# details.
+#
+# You should have received a copy of the GNU General Public License
+# along with HyperXTalk.  If not see <http://www.gnu.org/licenses/>.
+
+# g++, for building libFoundation's tests (tools/ci/foundation_tests.py)
+# against the system's ICU. Not for building the engine.
+#
+# libFoundation is written for ICU 58, the version the engine ships. Ubuntu
+# 24.04 has ICU 74, and two of libFoundation's files do not compile against
+# ICU 59 or later. Those two, and no others, get:
+#
+#   -include icu-compat.h   the ICU class names without "icu::", as ICU 58's
+#                           own headers gave them
+#   -fpermissive            unichar_t is uint16_t, and ICU's UTF-16 is
+#                           char16_t since ICU 59: the same 16 bits under
+#                           another type. This makes passing a pointer to one
+#                           for a pointer to the other a warning, not an error
+#
+# When the engine moves to a newer ICU, its source will no longer need this:
+# then delete this file and icu-compat.h, and run the tests with plain g++.
+#
+# ICU58_CXX names another GCC to run (g++-14, say).
+
+cxx=${ICU58_CXX:-g++}
+
+for arg in "$@"; do
+	case $arg in
+		*/foundation-locale.cpp|*/foundation-unicode.cpp)
+			exec "$cxx" -include "$(dirname "$0")/icu-compat.h" -fpermissive "$@"
+			;;
+	esac
+done
+
+exec "$cxx" "$@"
