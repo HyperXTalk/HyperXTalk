@@ -67,19 +67,19 @@ on TestReplaceTextLiterals
    TestAssert "other text after \ is literal", replaceText("a", "a", "C:\temp") is "C:\temp"
 end TestReplaceTextLiterals
 
--- Returns the engine's message for the error thrown by replaceText, or empty
--- if nothing was thrown.
-private function _ReplaceTextError pString, pPattern
-   local tError
-   try
-      get replaceText(pString, pPattern, "x")
-   catch tError
-      return line (item 1 of line 1 of tError) of the scriptExecutionErrors
-   end try
-   return empty
-end _ReplaceTextError
+-- The errors are checked by number (TestAssertThrow), not by their text: the
+-- standalone engine, which runs the tests, has no scriptExecutionErrors.
+on _TestReplaceTextBadPattern
+   get replaceText("abc", "(", "x")
+end _TestReplaceTextBadPattern
+
+on _TestReplaceTextRunawayPattern
+   get replaceText("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$", "x")
+end _TestReplaceTextRunawayPattern
 
 on TestReplaceTextErrors
-   TestAssert "a bad pattern throws", _ReplaceTextError("abc", "(") contains "replaceText: bad parameter"
-   TestAssert "a runaway pattern throws instead of hanging", _ReplaceTextError("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$") contains "replaceText: pattern needs too many steps"
+   TestAssertThrow "a bad pattern throws", "_TestReplaceTextBadPattern", \
+         the long id of me, "EE_REPLACETEXT_BADPATTERN"
+   TestAssertThrow "a runaway pattern throws instead of hanging", "_TestReplaceTextRunawayPattern", \
+         the long id of me, "EE_REPLACETEXT_MATCHLIMIT"
 end TestReplaceTextErrors

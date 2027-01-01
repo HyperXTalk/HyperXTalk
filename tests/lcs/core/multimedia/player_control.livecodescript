@@ -1,6 +1,9 @@
 script "PlayerControl"
 
 on TestPlayerProperties
+   -- The player only loads its media in a window, which -ui does not make
+   TestSkipIfNot "ui"
+
    local tStack
    create stack "temp_player_test_stack"
    put the name of stack "temp_player_test_stack" into tStack
@@ -11,7 +14,7 @@ on TestPlayerProperties
    
    -- Set up the test wav file
    local tWavPath
-   put "tests/lcs/core/multimedia/silence.wav" into tWavPath
+   put TestGetEngineRepositoryPath() & "/tests/lcs/core/multimedia/silence.wav" into tWavPath
    set the filename of player "test_player" of card 1 of stack tStack to tWavPath
    TestAssert "filename set", the filename of player "test_player" of card 1 of stack tStack contains "silence.wav"
 

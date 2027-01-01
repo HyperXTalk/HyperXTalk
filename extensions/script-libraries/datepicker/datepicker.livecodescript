@@ -1887,6 +1887,9 @@ Summary: Draws a date field or calendar again
 
 Syntax: dispatch "hxtRefresh" to <control>
 
+Parameters:
+control: The date field or calendar to draw again.
+
 Description:
 Send it after something the control cannot see for itself has changed,
 such as the date, when a calendar should show a new today. A change of

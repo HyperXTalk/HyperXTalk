@@ -177,6 +177,8 @@ Parameters:
 
 pJsonString: The UTF-8 encoded JSON data to be beautify.
 
+pIndentSize: The number of spaces to indent by. 4 when empty or more than 10.
+
 Returns: UTF-8 JSON string.
 
 Description: JSON string formatted in a more visually pleasing way.

@@ -32,7 +32,7 @@ end toolbarHidden
 
 on updateLayout
   local tUsable
-  put the height of this card - the toolbarHeight into tUsable
+  put the height of this card - the toolbarHeight of toolbar 1 into tUsable
   set the height of card field "main" to tUsable
 end updateLayout
 
@@ -45,13 +45,13 @@ the toolbar already hidden.
 On Mac the toolbar lives above the card area, so the card's usable height
 is unaffected. On Windows and Linux the toolbar occupies space inside the
 card area, so handlers should adjust the layout of controls accordingly.
-The <toolbarHeight> function returns the current height of the toolbar and
-returns 0 when it is hidden.
+The <toolbarHeight> property gives the current height of the toolbar, and
+is 0 when it is hidden.
 
 The message is sent before any visual update, so changes made in the
 handler take effect in the same refresh cycle.
 
 References: toolbarShown (message), toolbarVisible (property),
-toolbarHeight (function), toolbar (object)
+toolbarHeight (property), toolbar (object)
 
 Tags: ui

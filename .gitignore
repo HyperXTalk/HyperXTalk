@@ -64,6 +64,8 @@ util/perfect/perfect.linux-*
 *.zip
 *.bz2
 *.tgz
+# the class that the Java test loads (tests/lcs/extensions/libraries/javatest)
+!tests/lcs/extensions/libraries/javatest/code/jvm/TestJar.jar
 
 # Logs and databases #
 ######################

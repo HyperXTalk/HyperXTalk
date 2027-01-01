@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 on TestSetup
+	-- The widget is only built for macOS
+	TestSkipIfNot "platform", "MacOS"
+
 	TestLoadExtension "com.livecode.library.widgetutils"
 	TestLoadExtension "com.livecode.library.scriptitems"
 	TestLoadExtension "com.livecode.widget.native.mac.textfield"
