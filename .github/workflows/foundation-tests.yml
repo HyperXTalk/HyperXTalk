@@ -1,0 +1,88 @@
+# libFoundation's own C++ tests (libfoundation/test), built and run under
+# AddressSanitizer and UndefinedBehaviorSanitizer by
+# tools/ci/foundation_tests.py, which says what it builds and how. They find
+# bugs that a plain run of the same tests passes (#699).
+#
+# It builds libFoundation and its tests alone, not the engine, so it takes
+# about a minute. It runs on a change to libFoundation, to libcpptest (with
+# googletest), to the gyp files the script reads its lists and flags from, or
+# to the script and its compiler wrapper.
+#
+# Adapted for HyperXTalk from OXT-Beyond's workflow of the same name
+# (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond).
+name: libFoundation tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths: &foundation-paths
+      - 'libfoundation/**'
+      - 'libcpptest/**'
+      - 'config/exclusions.gypi'
+      - 'config/linux-settings.gypi'
+      - 'tools/ci/foundation_tests.py'
+      - 'tools/ci/g++-icu58'
+      - 'tools/ci/icu-compat.h'
+      - '.github/workflows/foundation-tests.yml'
+  pull_request:
+    branches:
+      - main
+    paths: *foundation-paths
+
+# As in build.yml: a newer push to a pull request cancels the older run; runs
+# on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  foundation-tests:
+    name: ASan and UBSan, Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the ICU, libffi and zlib headers
+        run: |
+          # The runner image lists Microsoft's package repository, which we
+          # don't use; when that server refuses requests, apt-get update
+          # fails the job. Drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ libicu-dev libffi-dev zlib1g-dev
+
+      - name: Run the tests under the sanitizers
+        run: |
+          # With more than 28 bits of address randomization, GCC 13's
+          # AddressSanitizer can find the program mapped where its own
+          # memory goes, and stops before the tests start.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          python3 tools/ci/foundation_tests.py --cxx "$PWD/tools/ci/g++-icu58"
+
+      - name: Upload the test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundation-tests-${{ matrix.arch }}
+          path: build-foundation-tests/test-libFoundation.log
+          if-no-files-found: ignore
