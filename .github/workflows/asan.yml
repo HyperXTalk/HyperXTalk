@@ -1,0 +1,191 @@
+# The LiveCode Script and extension tests on an engine built with
+# AddressSanitizer. A use of freed memory, or a read or write past a buffer,
+# need not crash, so a test that reaches one can pass on a release engine.
+# Under ASan it ends the engine with a report, and the test fails (#706).
+#
+# It builds the plain engine as build.yml does, then rebuilds with ASan, in
+# the same build folder, the standalone engine that runs the tests and the
+# externals they load (revdb, dbsqlite, revxml and revzip). The rest of the
+# build stays plain. libFoundation's C++ tests have a workflow of their own
+# (foundation-tests.yml).
+#
+# It runs every night, by hand (Run workflow), and on a pull request that
+# changes this file or tools/ci/asan_reports.py.
+#
+# The engine needs these options:
+#
+#   --param asan-instrument-allocas=0 (a GCC flag): libffi runs LiveCode
+#     Builder handlers on a stack it takes with alloca, so with checked
+#     allocas ASan reports every write to the handler's locals;
+#   detect_stack_use_after_return=0: the engine measures how deep it has
+#     recursed by the addresses of its locals, which this moves off the
+#     stack (every handler then ends with a recursion error);
+#   allocator_may_return_null=1: the low-memory tests need the allocation to
+#     fail in the engine, not ASan to end it;
+#   verify_asan_link_order=0: some tests preload a library into the engines
+#     they start;
+#   detect_leaks=0: the engine does not free everything when it quits;
+#   exitcode=86: tells an engine that ASan ended from one that quit with 1.
+#
+# The run fails on a test failure that is not in the baselines
+# (tools/ci/engine-tests-baseline*.txt), as in build.yml, and on any ASan
+# report at all, also one from a test that is in a baseline or that passed
+# when it was run again. The job summary lists the reports by kind, and the
+# asan-reports artifact has them in full.
+#
+# Adapted for HyperXTalk from OXT-Beyond's workflow of the same name
+# (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond).
+name: ASan engine tests
+
+on:
+  schedule:
+    - cron: '41 6 * * *'     # 06:41 UTC: 01:41 or 02:41 in Toronto
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/asan.yml'
+      - 'tools/ci/asan_reports.py'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  asan:
+    name: Engine tests under ASan, Linux x86_64
+    runs-on: ubuntu-24.04     # the same system as build.yml's Linux build
+    timeout-minutes: 240
+    env:
+      BUILDTYPE: Release
+      OUT: build-linux-x86_64/hyperxtalk/out/Release
+      SANITIZE: -fsanitize=address -fno-omit-frame-pointer --param asan-instrument-allocas=0
+      # Make targets; each builds <target>.so, without the "external-"
+      ASAN_EXTERNALS: external-revdb dbsqlite external-revxml external-revzip
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The list of build.yml's Linux job, less what only its packages need,
+      # with gdb for a stack trace if a test crashes the engine.
+      - name: Install build dependencies
+        run: |
+          # The runner image lists Microsoft's package repository, which we
+          # don't use; when that server refuses requests, apt-get update
+          # fails the job. Drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential python3 python3-pip pkg-config \
+            meson ninja-build \
+            libssl-dev libcurl4-openssl-dev libidn2-dev libbrotli-dev \
+            libgtk-3-dev libglib2.0-dev \
+            libpng-dev libjpeg-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxext-dev libxrender-dev \
+            libxinerama-dev libxrandr-dev libxcb1-dev libxv-dev libdbus-1-dev libcups2-dev \
+            libgif-dev libpcre3-dev zlib1g-dev \
+            libvlc-dev \
+            flex bison gawk \
+            libmysqlclient-dev libpq-dev \
+            default-jdk \
+            gdb
+
+      # Before the compile, not as part of it: a make with -j asks for ICU's
+      # data file before the rule that builds ICU has made it, and stops.
+      # Not cached: the compile runs this script again whatever is there, and
+      # only the prebuilt/build folder this leaves makes that quick.
+      - name: Build prebuilt libraries (openssl, curl, ICU)
+        working-directory: prebuilt
+        run: ./build-libraries.sh linux x86_64
+
+      - name: Prepare cairo-features.h for Linux
+        run: |
+          # The committed cairo-features.h was generated for macOS (Quartz backend).
+          # Overwrite it with the Linux/FreeType backend feature set.
+          cat > thirdparty/libcairo/src/cairo-features.h << 'EOF'
+          /* Hand-crafted for Linux / GCC x86-64 — replaces the macOS meson output. */
+          #pragma once
+          #define CAIRO_FEATURES_H
+          #define CAIRO_HAS_FC_FONT 1
+          #define CAIRO_HAS_FT_FONT 1
+          #define CAIRO_HAS_IMAGE_SURFACE 1
+          #define CAIRO_HAS_MIME_SURFACE 1
+          #define CAIRO_HAS_OBSERVER_SURFACE 1
+          #define CAIRO_HAS_PDF_SURFACE 1
+          #define CAIRO_HAS_PNG_FUNCTIONS 1
+          #define CAIRO_HAS_PS_SURFACE 1
+          #define CAIRO_HAS_RECORDING_SURFACE 1
+          #define CAIRO_HAS_SCRIPT_SURFACE 1
+          #define CAIRO_HAS_SVG_SURFACE 1
+          #define CAIRO_HAS_USER_FONT 1
+          #define CAIRO_HAS_XLIB_SURFACE 1
+          #define CAIRO_HAS_XLIB_XRENDER_SURFACE 1
+          EOF
+
+      - name: Configure (GYP → Makefiles)
+        run: ./config.sh --platform linux-x86_64
+
+      - name: Compile the plain engine
+        run: make compile-linux-x86_64 -j"$(nproc)"
+
+      # The flags change every compile command, so make rebuilds all that
+      # these targets use, and links it into out/Release. That includes tools
+      # the build then runs, such as lc-compile, hence ASAN_OPTIONS here too.
+      - name: Rebuild the standalone engine and the externals with ASan
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          # With more than 28 bits of address randomization, GCC 13's
+          # AddressSanitizer can find the program mapped where its own
+          # memory goes, and stops before it starts.
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          make -C build-linux-x86_64/hyperxtalk standalone $ASAN_EXTERNALS -j"$(nproc)" \
+            CFLAGS="$SANITIZE" CXXFLAGS="$SANITIZE" \
+            LDFLAGS=-fsanitize=address LDFLAGS.host=-fsanitize=address
+
+      # Only these files: the rest of linux-x86_64-bin stays plain.
+      - name: Put the ASan engine and externals in the bin folder
+        run: |
+          files="standalone-community"
+          for external in $ASAN_EXTERNALS; do files="$files ${external#external-}.so"; done
+          for file in $files; do
+            # (grep -c reads all of nm's output; grep -q would close the pipe
+            # early, and pipefail would fail the step)
+            if [ "$(nm -D "$OUT/$file" | grep -c __asan_init)" = 0 ]; then
+              echo "::error::$file was not built with AddressSanitizer"
+              exit 1
+            fi
+            # Some files of the bin folder are hard links into the build folder
+            cp --remove-destination "$OUT/$file" "linux-x86_64-bin/$file"
+          done
+
+      - name: Engine tests under ASan
+        timeout-minutes: 90
+        run: |
+          mkdir -p "$RUNNER_TEMP/asan"
+          export ASAN_OPTIONS="detect_leaks=0:detect_stack_use_after_return=0:allocator_may_return_null=1:verify_asan_link_order=0:exitcode=86:log_path=$RUNNER_TEMP/asan/asan"
+          python3 tools/ci/run_engine_tests.py --bin linux-x86_64-bin --suite lcs --suite ext \
+            --jobs 4 --timeout 900 --log asan-engine-tests.log
+
+      - name: Sum up the ASan reports
+        if: ${{ !cancelled() }}
+        run: python3 tools/ci/asan_reports.py "$RUNNER_TEMP/asan"
+
+      - name: Upload the reports and the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: asan-reports
+          path: |
+            ${{ runner.temp }}/asan
+            asan-engine-tests.log
+          if-no-files-found: ignore
+          retention-days: 30
