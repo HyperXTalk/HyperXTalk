@@ -54,18 +54,19 @@ on TestSplitTextContext
    TestAssert "\b sees the preceding text", _Split("a cat concat", "\bcat\b") is "2:a | concat|"
 end TestSplitTextContext
 
--- Returns the engine's message for the error thrown, or empty if nothing was.
-private function _SplitTextError pString, pPattern
-   local tError
-   try
-      get splitText(pString, pPattern)
-   catch tError
-      return line (item 1 of line 1 of tError) of the scriptExecutionErrors
-   end try
-   return empty
-end _SplitTextError
+-- The errors are checked by number (TestAssertThrow), not by their text: the
+-- standalone engine, which runs the tests, has no scriptExecutionErrors.
+on _TestSplitTextBadPattern
+   get splitText("abc", "(")
+end _TestSplitTextBadPattern
+
+on _TestSplitTextRunawayPattern
+   get splitText("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$")
+end _TestSplitTextRunawayPattern
 
 on TestSplitTextErrors
-   TestAssert "a bad pattern throws", _SplitTextError("abc", "(") contains "splitText: error in pattern"
-   TestAssert "a runaway pattern throws instead of hanging", _SplitTextError("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$") contains "splitText: pattern needs too many steps"
+   TestAssertThrow "a bad pattern throws", "_TestSplitTextBadPattern", \
+         the long id of me, "EE_SPLITTEXT_BADPATTERN"
+   TestAssertThrow "a runaway pattern throws instead of hanging", "_TestSplitTextRunawayPattern", \
+         the long id of me, "EE_SPLITTEXT_MATCHLIMIT"
 end TestSplitTextErrors

@@ -238,7 +238,8 @@ const char *MCExternalV0::GetName(void) const
 
 Handler_type MCExternalV0::GetHandlerType(uint32_t p_index) const
 	{
-	if (m_table[p_index] . type[0] == XCOMMAND[0])
+	// UTF-8 handlers have a lowercase tag ('c' or 'f'), so compare the upper.
+	if (toupper(m_table[p_index] . type[0]) == XCOMMAND[0])
 		return HT_MESSAGE;
 	return HT_FUNCTION;
 }

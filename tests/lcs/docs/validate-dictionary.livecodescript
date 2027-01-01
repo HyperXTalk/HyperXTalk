@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 constant kAPITypes = "command,function,property,message,constant,keyword,control structure,operator,statement,expression,handler"
-constant kGlossaryTypes = "library,glossary,object,widget,module"
+constant kGlossaryTypes = "library,glossary,object,widget,module,plugin"
 constant kOS = "iOS,Android,Mac,Windows,Linux,RPi,html5"
 constant kPlatform = "desktop,mobile,server,filemaker"
 

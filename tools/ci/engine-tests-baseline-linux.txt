@@ -3,26 +3,6 @@
 # One "<suite>: <test>" per line; "? " before it: fails only sometimes;
 # text after " #" is a comment.
 
-ext: widgets/clock/tests/properties: TestSetReadOnlyPropOfWidget
-ext: widgets/graph/tests/properties: TestEmptyGraphData
-ext: widgets/mactextfield/tests/properties: TestShowBorder
-ext: widgets/mactextfield/tests/properties: TestShowFocusBorder
-ext: widgets/mactextfield/tests/properties: TestText
-ext: widgets/spinner/tests/properties: TestOutOfRangeMarkerCount
-lcs: core/database/case-senstive-db-type: TestOpenDBWithMixedCaseForType
-lcs: core/database/sqlite_binary_insert: TestBinaryWithOptionINSERT
-lcs: core/database/sqlite_binary_insert: TestBinaryWithoutOptionINSERT
-lcs: core/database/sqlite_error: TestErrorWithPercentInQuery
-lcs: core/database/sqlite_uri: TestBinaryWithOptionURI
-lcs: core/database/sqlite_uri: TestBinaryWithoutOptionURI
-lcs: core/engine/widget: TestWidgetScriptObjectAccess
-lcs: core/engine/widget: TestWidgetThrowInOnCreate
-lcs: core/execution/object-deletion: TestDeleteStackWithCantDelete
-lcs: core/multimedia/player_control: TestPlayerProperties
-lcs: core/strings/matchall: TestMatchAllErrors
-lcs: core/strings/replacetext: TestReplaceTextErrors
-lcs: core/strings/splittext: TestSplitTextErrors
-lcs: docs/validate-dictionary: TestDocsValidateDictionary
-lcs: docs/validate-dictionary: TestDocsValidateExtensionDocs
-lcs: extensions/libraries/javatest/tests/java: TestLoadJar
+lcs: docs/validate-dictionary: TestDocsValidateExtensionDocs  # six widgets have no docs: list, checkbox, selector, progressbar, chart, pushbutton
+lcs: extensions/libraries/javatest/tests/java: TestLoadJar  # calling Java fails on Linux: bug 19934, for which tests/lcb/stdlib/java.lcb skips
 ? lcs: liburl/status_codes: TestStatusCodes  # needs an outside web server: passes on GitHub's runners, fails without network

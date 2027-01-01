@@ -90,19 +90,19 @@ on TestMatchAllNative
    TestAssert "native strings match", the number of elements in tMatches is 2 and tMatches[2][1] is "2"
 end TestMatchAllNative
 
--- Returns the engine's message for the error thrown by matchAll, or empty
--- if nothing was thrown.
-private function _MatchAllError pString, pPattern
-   local tError
-   try
-      get matchAll(pString, pPattern)
-   catch tError
-      return line (item 1 of line 1 of tError) of the scriptExecutionErrors
-   end try
-   return empty
-end _MatchAllError
+-- The errors are checked by number (TestAssertThrow), not by their text: the
+-- standalone engine, which runs the tests, has no scriptExecutionErrors.
+on _TestMatchAllBadPattern
+   get matchAll("abc", "(")
+end _TestMatchAllBadPattern
+
+on _TestMatchAllRunawayPattern
+   get matchAll("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$")
+end _TestMatchAllRunawayPattern
 
 on TestMatchAllErrors
-   TestAssert "a bad pattern throws", _MatchAllError("abc", "(") contains "matchAll: error in pattern"
-   TestAssert "a runaway pattern throws instead of hanging", _MatchAllError("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "(a+)+$") contains "matchAll: pattern needs too many steps"
+   TestAssertThrow "a bad pattern throws", "_TestMatchAllBadPattern", \
+         the long id of me, "EE_MATCHALL_BADPATTERN"
+   TestAssertThrow "a runaway pattern throws instead of hanging", "_TestMatchAllRunawayPattern", \
+         the long id of me, "EE_MATCHALL_MATCHLIMIT"
 end TestMatchAllErrors
