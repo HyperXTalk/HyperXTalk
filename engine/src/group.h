@@ -177,6 +177,9 @@ public:
     
 	void makegroup(MCControl *newcontrols, MCObject *newparent);
 	MCControl *getcontrols();
+	// The same list, without getcontrols()'s count of the card's layers: for
+	// a group that may be deleted, and no longer be on a card.
+	MCControl *getcontrolslist() const { return controls; }
 	void setcontrols(MCControl *newcontrols);
 	void appendcontrol(MCControl *cptr);
 	void removecontrol(MCControl *cptr, Boolean cf);

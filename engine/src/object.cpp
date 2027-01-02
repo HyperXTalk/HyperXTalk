@@ -5609,6 +5609,8 @@ static MCDeletedObjectPool *MCdeletedobjectpool = nil;
 static MCDeletedObjectPool *MCrootdeletedobjectpool = nil;
 static uint32_t MCdeletedobjectpoolfreezedepth = 0;
 
+static void MCDeletedObjectsDrainPool(bool p_force);
+
 static bool MCDeletedObjectPoolCreate(MCDeletedObjectPool*& r_pool)
 {
     MCDeletedObjectPool *t_pool;
@@ -5734,7 +5736,7 @@ void MCDeletedObjectsTeardown(void)
 		MCDeletedObjectsLeaveWait(true);
 	
     // Ensure all objects in the pool are deleted.
-    MCDeletedObjectsDoDrain();
+    MCDeletedObjectsDrainPool(true);
     
     MCMemoryDelete(MCrootdeletedobjectpool);
     MCrootdeletedobjectpool = nil;
@@ -5804,6 +5806,15 @@ void MCDeletedObjectsLeaveWait(bool p_dispatching)
     t_pool = MCdeletedobjectpool;
     MCdeletedobjectpool = MCdeletedobjectpool -> parent;
     
+    // Objects still in use stay to be deleted. They go to the pool that is
+    // current now, because a defunct pool is destroyed without its objects.
+    while (t_pool -> to_delete != nil)
+    {
+        MCObject *t_object;
+        t_object = t_pool -> to_delete -> remove(t_pool -> to_delete);
+        t_object -> appendto(MCdeletedobjectpool -> to_delete);
+    }
+    
     // The previous pool is now defunct.
     MCDeletedObjectPoolMakeDefunct(t_pool);
     
@@ -5811,18 +5822,83 @@ void MCDeletedObjectsLeaveWait(bool p_dispatching)
     MCDeletedObjectsDoDrain();
 }
 
-void MCDeletedObjectsDoDrain(void)
+// True if an object of the list (a group's controls, or a stack's cards,
+// controls or substacks), or one that it would destroy with it, is in use.
+static bool MCDeletedObjectIsInUse(MCObject *p_object);
+template<typename T>
+static bool MCDeletedObjectListIsInUse(T *p_list)
+{
+    if (p_list == nil)
+        return false;
+    T *t_object = p_list;
+    do
+    {
+        if (MCDeletedObjectIsInUse(t_object))
+            return true;
+        t_object = t_object -> next();
+    }
+    while (t_object != p_list);
+    return false;
+}
+
+// True if the object, or one that its destructor destroys with it, is
+// handling a message: MCObject::message suspends the deletion of its object
+// until the message is done. The object itself is safe already (suspending
+// moves it to its pool's parent, which is not drained until the wait that
+// holds the message ends), but a group's destructor deletes its controls,
+// and a stack's its cards, controls and substacks, whatever they are doing.
+// So a control whose message went on to a script that deleted its group,
+// made in the same wait, was freed under that message and used after the
+// free when it returned.
+static bool MCDeletedObjectIsInUse(MCObject *p_object)
+{
+    if (p_object -> getdeletionissuspended())
+        return true;
+
+    switch (p_object -> gettype())
+    {
+        case CT_GROUP:
+            return MCDeletedObjectListIsInUse(static_cast<MCGroup *>(p_object) -> getcontrolslist());
+
+        case CT_STACK:
+        {
+            MCStack *t_stack = static_cast<MCStack *>(p_object);
+            return MCDeletedObjectListIsInUse(t_stack -> getcards()) ||
+                   MCDeletedObjectListIsInUse(t_stack -> getcontrols()) ||
+                   MCDeletedObjectListIsInUse(t_stack -> getsubstacks());
+        }
+
+        default:
+            return false;
+    }
+}
+
+// Delete the objects in the current pool. An object in use (see above) stays
+// in the pool, to be deleted by a drain after its message is done
+// (MCDeletedObjectsOnObjectResumeDeletion schedules one), unless p_force:
+// the engine is shutting down, and deletes everything.
+static void MCDeletedObjectsDrainPool(bool p_force)
 {
     if (MCdeletedobjectpool -> to_delete == nil)
         return;
     
     // Actually delete all objects from the pool.
+    MCObject *t_in_use = nil;
     while(MCdeletedobjectpool -> to_delete != nil)
     {
         MCObject *t_object;
         t_object = MCdeletedobjectpool -> to_delete -> remove(MCdeletedobjectpool -> to_delete);
-        delete t_object;
+        if (!p_force && MCDeletedObjectIsInUse(t_object))
+            t_object -> appendto(t_in_use);
+        else
+            delete t_object;
     }
+    MCdeletedobjectpool -> to_delete = t_in_use;
+}
+
+void MCDeletedObjectsDoDrain(void)
+{
+    MCDeletedObjectsDrainPool(false);
 }
 
 void MCDeletedObjectsOnObjectCreated(MCObject *p_object)
@@ -5906,6 +5982,11 @@ void MCDeletedObjectsOnObjectResumeDeletion(MCObject *p_object, void *p_deletion
 	}
 	
 	p_object -> setdeletionissuspended(false);
+	
+	// A deleted object may have been left in the pool while this one was
+	// handling its message (MCDeletedObjectIsInUse); delete it now.
+	if (MCdeletedobjectpool -> to_delete != nil)
+		MCActionsSchedule(kMCActionsDrainDeletedObjects);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
