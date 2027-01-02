@@ -238,6 +238,8 @@ jobs:
   # already fail are listed in tools/ci/engine-tests-baseline*.txt, so this
   # check fails only on a NEW failure. When a fix makes a listed test pass, the
   # job summary says so and the line can be removed from the list.
+  #
+  # Then the tests of memory fixes again, under valgrind ("Memory check").
   # ─────────────────────────────────────────────────────────────────────────────
   test-linux:
     name: Linux x86_64 tests
@@ -251,7 +253,7 @@ jobs:
 
       # The libraries the engine links against (the -dev packages pull in
       # the right runtime versions), and gdb for a stack trace if a test
-      # crashes the engine.
+      # crashes the engine. valgrind is for the memory check.
       - name: Install runtime dependencies
         run: |
           # The runner image lists Microsoft's package repository, which we
@@ -260,7 +262,7 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev gdb
+            libgtk-3-dev libvlc-dev libmysqlclient-dev libpq-dev gdb valgrind
 
       - name: Download the Linux build
         uses: actions/download-artifact@v4
@@ -276,12 +278,52 @@ jobs:
         timeout-minutes: 45
         run: python3 tools/ci/run_engine_tests.py --bin linux-x86_64-bin --jobs 4 --log engine-tests.log
 
-      - name: Upload the test log
+      # Freed memory often still holds the old values, so the test of a fix of
+      # a use of it can pass on an engine without the fix. These run again
+      # under valgrind's memcheck, where such a use, or a read or write past a
+      # buffer, fails the test whatever it gave. A new fix of a memory fault
+      # adds its test here. In order, they cover:
+      #   - a running handler's locals, whose storage is recycled, when they
+      #     grow or are given back to the heap;
+      #   - replacing text in a field, which asked about blocks of text that
+      #     the replacement had freed;
+      #   - damaged stack files: a card id with the compact bit, and a style
+      #     past the end of its paragraph;
+      #   - a stack read back from a file or its data: an empty compact field
+      #     text, and a field's paragraphs, each read after it was freed;
+      #   - urlDecode of a text that ends with "%";
+      #   - damaged pictures, whose readers read or wrote past their buffers;
+      #   - the RLE compression of an image, which read a byte past its buffer.
+      - name: Memory check (valgrind)
+        timeout-minutes: 15
+        run: |
+          python3 tools/ci/memcheck_tests.py --bin linux-x86_64-bin --timeout 300 --log memcheck.log \
+            core/execution/handler-frames.livecodescript:TestLocalsMadeWhileRunning \
+            core/execution/handler-frames.livecodescript:TestBigFrame \
+            core/field/replace-in-field.livecodescript:TestReplaceInField \
+            core/files/damaged-stacks.livecodescript:TestCardIdWithTheCompactBitOpens \
+            core/files/damaged-stacks.livecodescript:TestTextPastItsParagraphIsCut \
+            core/files/stack-formats.livecodescript:TestEmptyCompactFieldTextIsEmpty \
+            core/files/stack-formats.livecodescript:TestAStackComesBackFromItsData \
+            core/filters/filters.livecodescript:TestFiltersUrldecodeTrailingPercent \
+            core/graphics/damaged-images.livecodescript:TestBMPPixelsPastItsColoursAreNone \
+            core/graphics/damaged-images.livecodescript:TestGIFEndingInAnExtensionIsRefused \
+            core/graphics/damaged-images.livecodescript:TestGIFWithItsLastBlockTooLongIsRefused \
+            core/graphics/damaged-images.livecodescript:TestJPEGEndingInATableIsRefused \
+            core/graphics/damaged-images.livecodescript:TestLongJPEGEndingInItsPixelsIsRefused \
+            core/graphics/damaged-images.livecodescript:TestRLEBMPWithoutColourTableHasNoColours \
+            core/graphics/damaged-images.livecodescript:TestVeryWideBMPLoads \
+            core/graphics/damaged-images.livecodescript:TestXBMEndingEarlyIsNotTaken \
+            core/graphics/rle-images.livecodescript:TestRLEImageEndingInALoneByteKeepsItsPixels
+
+      - name: Upload the test logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: engine-tests-linux-x86_64
-          path: engine-tests.log
+          path: |
+            engine-tests.log
+            memcheck.log
           retention-days: 14
           if-no-files-found: ignore
 
